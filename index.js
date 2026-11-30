@@ -504,15 +504,21 @@ app.post("/sms", async (req, res) => {
 
     if (input === "4" || input.includes("how do i know") || input.includes("do i need")) {
       const reportInfo = getStateReport(user.data.state);
+      user.data.annualReport = "needs_info";
+      user.step = 6; // keep them on step 6 for the follow-up
+      await saveUser(user);
       return reply(res,
-        `Great question! In ${user.data.state}, most business entities (LLCs, corporations, etc.) are required to file an annual report with the state each year.\n\nIt's basically a check-in that keeps your business in good standing — confirming your address, registered agent, and ownership info are current.\n\nFor your ${user.data.entityType} in ${user.data.state}: ${reportInfo}\n\nMissing it can result in fines or your business being administratively dissolved.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+        `Great question! Here's the short version:\n\nMost ${user.data.state} businesses (LLCs, corporations, etc.) must file an annual report with the state each year. It's a simple check-in that keeps your business in good standing — confirming your address, registered agent, and ownership info are current.\n\nFor your ${user.data.entityType} in ${user.data.state}: ${reportInfo}\n\nSkipping it can mean late fees or your business being administratively dissolved by the state — which is a bigger headache than it sounds.\n\nNow that you know — have you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I'm not sure`
       );
     }
 
     if (input === "3" || input.includes("don't know") || input.includes("not sure")) {
       const reportInfo = getStateReport(user.data.state);
+      const alreadyExplained = user.data.annualReport === "needs_info";
       return reply(res,
-        `No worries — most people don't know about this.\n\nIn ${user.data.state}, your ${user.data.entityType} needs to file ${reportInfo}.\n\nIt's how the state knows your business is still active. Missing it can mean fines or losing your business status.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+        alreadyExplained
+          ? `Totally understandable — it can be hard to track. I'll flag it as something to look into.\n\nFor your ${user.data.entityType} in ${user.data.state}: ${reportInfo}\n\nI'll send you a reminder so it doesn't slip through the cracks.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+          : `No worries — most people don't know about this.\n\nIn ${user.data.state}, your ${user.data.entityType} needs to file ${reportInfo}.\n\nIt's how the state knows your business is still active. Missing it can mean fines or losing your business status.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
       );
     }
 
