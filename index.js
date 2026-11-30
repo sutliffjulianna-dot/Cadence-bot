@@ -199,7 +199,7 @@ app.post("/signup", async (req, res) => {
       // Already signed up — only re-send welcome if they consented to SMS
       if (smsConsent) {
         await sendSMS(cleanPhone,
-          `Hey ${firstName}! You're already enrolled in FileFirm SMS. Text STATUS to see where your business stands, HELP for assistance, or STOP to opt out. — Cadence 🤝`
+          `Hey ${firstName}! It's Cadence — looks like you're already set up with FileFirm. Text STATUS to see where things stand, HELP if you need anything, or STOP to opt out. 🤝`
         );
       }
       return res.json({ success: true, existing: true });
@@ -230,10 +230,10 @@ app.post("/signup", async (req, res) => {
     // Send welcome text only if customer consented to SMS
     if (smsConsent) {
       const welcomeMsg =
-        `Hey ${firstName}! 👋 You're enrolled in FileFirm SMS — tax deadlines, filing reminders, and compliance alerts from Cadence.\n\n` +
+        `Hey ${firstName}! I'm Cadence — your FileFirm business assistant. I'll text you before anything is due: taxes, state filings, deadlines. No surprises.\n\n` +
         `Msg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out, HELP for help.\n` +
         `Terms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\n` +
-        `I've got your ${state} ${entityType || "business"} profile started. One quick question:\n\nWhat's the name of your business?`;
+        `I've got your ${state} ${entityType || "business"} profile started. One quick question — what's the name of your business?`;
 
       await sendSMS(cleanPhone, welcomeMsg);
     }
@@ -284,7 +284,7 @@ app.post("/sms", async (req, res) => {
     user = await getUser(from);
   } catch (err) {
     console.error("Error getting user:", err);
-    return reply(res, "Hey — I'm having a moment. Try texting me again in a minute. 🤝");
+    return reply(res, "Hey — something went sideways on my end. Give it a minute and try again. 🤝 — Cadence");
   }
 
   const step = user.step;
@@ -348,30 +348,30 @@ app.post("/sms", async (req, res) => {
   // ── Global keywords (work at any step) ──────────────────────────────
   if (input === "stop") {
     await supabase.from("members").update({ opted_out: true }).eq("phone", from);
-    return reply(res, "You've been unsubscribed from FileFirm messages. Reply START anytime to come back.");
+    return reply(res, "You've been unsubscribed from Cadence / FileFirm messages. Reply START anytime to come back — no hard feelings. 🤝");
   }
 
   if (input === "start" || input === "unstop") {
     await supabase.from("members").update({ opted_out: false }).eq("phone", from);
-    return reply(res, `Welcome back! 👋 Reply HELP to see what I can do, or STATUS to check where your business stands.`);
+    return reply(res, `Welcome back! It's Cadence — good to hear from you. Reply HELP to see what I can do, or STATUS to check where your business stands. 🤝`);
   }
 
   if (input === "help") {
     return reply(res,
-      `I'm Cadence — your FileFirm business assistant. Here's what I can help with:\n\nSTATUS — see your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo — file a receipt or mail\n\ngetfilefirm.com to see your dashboard.`
+      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo — I'll read your mail or receipts\nSTOP — opt out anytime\n\nQuestions? Just text me. getfilefirm.com`
     );
   }
 
   if (input === "status") {
     const reportInfo = user.data.state ? getStateReport(user.data.state) : "unknown";
     return reply(res,
-      `Here's where ${user.data.businessName || "your business"} stands:\n\n📋 State: ${user.data.state || "not set"}\n🏢 Entity: ${user.data.entityType || "not set"}\n📅 Annual report: ${reportInfo}\n💰 Tax savings: tracking\n\nNothing urgent right now. I'll text you when something comes up. 🤝`
+      `Here's your snapshot, ${user.data.name || "friend"}:\n\n🏢 ${user.data.businessName || "Business"}\n📍 ${user.data.state || "State not set"} · ${user.data.entityType || "Entity not set"}\n📅 Annual report: ${reportInfo}\n💰 Tax savings: I'm tracking this\n\nNothing urgent on my end right now. I'll reach out when something comes up. — Cadence 🤝`
     );
   }
 
   if (input === "done" || input === "filed") {
     return reply(res,
-      `✓ Marked as done. You won't hear about this again until next time it's due. Nice work, ${user.data.name || "friend"}.`
+      `✓ Got it — marked as handled. You won't hear from me on this until next time it's due. Nice work, ${user.data.name || "friend"}. 🤝`
     );
   }
 
@@ -393,13 +393,13 @@ app.post("/sms", async (req, res) => {
         sms_consent_method: "VIA_TEXT"
       }).eq("phone", from);
       return reply(res,
-        `You're enrolled in FileFirm SMS from Cadence. You'll receive tax deadlines, filing reminders, and compliance alerts.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out anytime, HELP for help.\n\nLet's get your profile set up — takes about 3 minutes.\n\nWhat's your first name?`
+        `Hey! I'm Cadence, your FileFirm business assistant. I'll keep track of your deadlines and reach out before anything is due — taxes, state filings, all of it.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out, HELP for help.\nTerms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\nLet's get you set up — takes about 3 minutes. What's your first name?`
       );
     }
     // Otherwise send the compliant intro and hold at step 0
     await saveUser(user);
     return reply(res,
-      `Hi! I'm Cadence from FileFirm — a business assistant that sends you tax deadlines, filing reminders, and compliance alerts by text.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply.\nReply STOP to opt out. Reply HELP for help.\nTerms & Privacy: https://getfilefirm.com/terms | https://getfilefirm.com/privacy\n\nReply YES to get started or STOP to opt out.`
+      `Hey! I'm Cadence — a business assistant from FileFirm. I track your deadlines and text you before anything is due: taxes, state filings, annual reports.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply.\nReply STOP to opt out. Reply HELP for help.\nTerms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\nReply YES to get started, or STOP if you're not interested.`
     );
   }
 
@@ -408,7 +408,7 @@ app.post("/sms", async (req, res) => {
     user.data.name = body;
     user.step = 2;
     await saveUser(user);
-    return reply(res, `Nice to meet you, ${user.data.name}! What's the name of your business?`);
+    return reply(res, `Nice to meet you, ${user.data.name}! 🤝 What's the name of your business?`);
   }
 
   // STEP 2: Business name
@@ -425,13 +425,13 @@ app.post("/sms", async (req, res) => {
       await saveUser(user);
       console.log(`[step2→5] ${from} business: ${body}`);
       return reply(res,
-        `Got it — ${body} is locked in. 🤝\n\nWhen did you register your business? Approximate month and year is fine.\n\n(Example: March 2021)\n\nIf you haven't registered yet, reply NOT YET.`
+        `Got it — ${body} is in the books. 📋\n\nWhen did you register your business? Approximate month and year works.\n\n(Example: March 2021)\n\nHaven't registered yet? Just reply NOT YET.`
       );
     }
 
     await saveUser(user);
     console.log(`[step2→3] ${from} business: ${body}`);
-    return reply(res, `Got it. What state is ${body} registered in?`);
+    return reply(res, `Got it — ${body}. What state is it registered in?`);
   }
 
   if (step === 2 && user.data.businessName) {
@@ -468,7 +468,7 @@ app.post("/sms", async (req, res) => {
       user.step = 6;
       await saveUser(user);
       return reply(res,
-        `Got it — no problem! You can still use FileFirm to track your compliance as you get set up.\n\nHave you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I don't know what that is\n4️⃣ How do I know if I need to file one?`
+        `Totally fine — you can still get everything set up as you go. I'll be right here when you're ready.\n\nOne question for now: have you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I don't know what that is\n4️⃣ How do I know if I need to file one?`
       );
     }
 
@@ -537,7 +537,7 @@ app.post("/sms", async (req, res) => {
 
     // "Yes filed it" — warm acknowledgment, move on
     return reply(res,
-      `That's great — you're ahead of most business owners! ✓\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+      `Love to hear it — you're ahead of most. ✓\n\nNext question: have you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
     );
   }
 
@@ -549,12 +549,12 @@ app.post("/sms", async (req, res) => {
 
     if (input === "3" || input.includes("didn't know")) {
       return reply(res,
-        `That's really common — nobody teaches this stuff.\n\nHere's the short version: when you own a business, the IRS expects you to pay taxes 4 times a year instead of once. They're called estimated tax payments.\n\nMissing them can cause penalties. But don't panic — I'll help you get on track.\n\nDo you have an EIN (Employer Identification Number)?\n\n1️⃣ Yes, I have one\n2️⃣ No\n3️⃣ What's that?`
+        `That's honestly really common — nobody teaches this stuff.\n\nShort version: when you own a business, the IRS expects you to pay taxes 4× a year instead of once. They're called estimated tax payments. Missing them can mean penalties at the end of the year.\n\nDon't stress — that's exactly why I'm here. I'll keep you on track.\n\nDo you have an EIN (Employer Identification Number) for your business?\n\n1️⃣ Yes, I have one\n2️⃣ No\n3️⃣ What's that?`
       );
     }
 
     return reply(res,
-      `Good to know. Do you have an EIN (Employer Identification Number) for your business?\n\n1️⃣ Yes, I have one\n2️⃣ No\n3️⃣ What's that?`
+      `Good to know. Do you have an EIN (Employer Identification Number) for your business?\n\n1️⃣ Yes, I have one\n2️⃣ Not yet\n3️⃣ What's an EIN?`
     );
   }
 
@@ -566,18 +566,18 @@ app.post("/sms", async (req, res) => {
 
     if (input === "3" || input.includes("what")) {
       return reply(res,
-        `An EIN is like a Social Security number for your business — the IRS uses it to identify you.\n\nYou need one to open a business bank account, file taxes, and hire employees. Get one FREE at IRS.gov in about 5 minutes.\n\nWant me to remind you to do that this week?\n\n1️⃣ Yes, remind me\n2️⃣ I'll do it right now\n3️⃣ I actually have one already`
+        `Think of it as a Social Security number for your business — the IRS uses it to identify you. You need one to open a business bank account, file taxes, and hire anyone.\n\nGood news: it's free and takes about 5 minutes at IRS.gov.\n\nWant me to send you a reminder to grab that this week?\n\n1️⃣ Yes, remind me\n2️⃣ I'll do it right now\n3️⃣ Wait — I think I actually have one`
       );
     }
 
     if (input === "2" || input.includes("no")) {
       return reply(res,
-        `You'll want to get that soon — it's free and only takes 5 minutes at IRS.gov.\n\nRoughly how much does ${user.data.businessName || "your business"} bring in per month?\n\n1️⃣ Under $2,000\n2️⃣ $2,000 – $5,000\n3️⃣ $5,000 – $10,000\n4️⃣ $10,000 – $25,000\n5️⃣ Over $25,000\n6️⃣ It varies a lot`
+        `I'd put that on your list for this week — free, 5 minutes at IRS.gov. I'll remind you.\n\nFor now — roughly how much does ${user.data.businessName || "your business"} bring in per month?\n\n1️⃣ Under $2,000\n2️⃣ $2,000 – $5,000\n3️⃣ $5,000 – $10,000\n4️⃣ $10,000 – $25,000\n5️⃣ Over $25,000\n6️⃣ It varies`
       );
     }
 
     return reply(res,
-      `Perfect. Roughly how much does ${user.data.businessName || "your business"} bring in per month on average?\n\n1️⃣ Under $2,000\n2️⃣ $2,000 – $5,000\n3️⃣ $5,000 – $10,000\n4️⃣ $10,000 – $25,000\n5️⃣ Over $25,000\n6️⃣ It varies a lot`
+      `Got it. Roughly how much does ${user.data.businessName || "your business"} bring in per month on average?\n\n1️⃣ Under $2,000\n2️⃣ $2,000 – $5,000\n3️⃣ $5,000 – $10,000\n4️⃣ $10,000 – $25,000\n5️⃣ Over $25,000\n6️⃣ It varies`
     );
   }
 
@@ -600,12 +600,12 @@ app.post("/sms", async (req, res) => {
 
     if (input === "1" || input.includes("yes")) {
       return reply(res,
-        `That's the single best thing you can do. Keep it up. ✓\n\nDo you sell physical products or taxable services?\n\n1️⃣ Yes — I collect sales tax\n2️⃣ Yes — but I haven't set up sales tax yet\n3️⃣ No, I'm a service business\n4️⃣ Not sure`
+        `That's honestly one of the best habits you can have as a business owner. Keep it up. ✓\n\nLast question: do you sell physical products or taxable services?\n\n1️⃣ Yes — I collect sales tax\n2️⃣ Yes — but I haven't set up sales tax yet\n3️⃣ No — I'm a service business\n4️⃣ Not sure`
       );
     }
 
     return reply(res,
-      `That's the first thing I'd suggest this week — open a free savings account and label it "Taxes Only."\n\nEvery time money comes in, move 25% into that account before you spend anything. It doesn't have to be perfect — it just has to exist.\n\nWant a reminder Friday to set that up?\n\n1️⃣ Yes, remind me Friday\n2️⃣ I'll do it now\n3️⃣ I already have something like this`
+      `Here's my #1 suggestion: open a free savings account this week and label it "Taxes Only."\n\nEvery time money comes in, move 25% there before you spend anything. It doesn't have to be perfect — it just has to exist.\n\nWant me to remind you Friday to set that up?\n\n1️⃣ Yes, remind me Friday\n2️⃣ I'll do it today\n3️⃣ I already have something like this`
     );
   }
 
@@ -624,7 +624,7 @@ app.post("/sms", async (req, res) => {
     const reportInfo = getStateReport(user.data.state);
 
     // Send wrap-up summary
-    const summaryMsg = `You're all set, ${user.data.name || "friend"}. Here's what I have:\n\n🏢 ${user.data.businessName || "Your business"}\n📍 ${user.data.state} · ${user.data.entityType}\n📅 Annual report: ${reportInfo}\n💰 Tax savings goal: $${est.low.toLocaleString()}–$${est.high.toLocaleString()}/month\n\nI'll reach out before anything is due. You won't hear from me unless something needs your attention.\n\nYou've got this. 🤝`;
+    const summaryMsg = `We're all set, ${user.data.name || "friend"}. Here's what I've got on you:\n\n🏢 ${user.data.businessName || "Your business"}\n📍 ${user.data.state} · ${user.data.entityType}\n📅 Annual report: ${reportInfo}\n💰 Tax savings target: $${est.low.toLocaleString()}–$${est.high.toLocaleString()}/month\n\nI'll reach out before anything is due. You won't hear from me unless something needs your attention — and when I do text, it matters.\n\nYou've got this. 🤝 — Cadence`;
 
     // Send vCard follow-up after a short delay so it feels natural
     setTimeout(async () => {
@@ -633,27 +633,12 @@ app.post("/sms", async (req, res) => {
           process.env.TWILIO_ACCOUNT_SID,
           process.env.TWILIO_AUTH_TOKEN
         );
-        // First send the save-me message
+        // Save-me prompt then vCard
         await client.messages.create({
-          body: `One more thing, ${user.data.name || "friend"} — save me as a contact so you always know it's me when I reach out. 👇`,
+          body: `One more thing — save me as a contact so you always know it's me texting you. 👇`,
           from: process.env.TWILIO_PHONE_NUMBER,
           to: from
         });
-        // Then send the vCard
-        const vcard = [
-          'BEGIN:VCARD',
-          'VERSION:3.0',
-          'FN:Cadence · FileFirm',
-          'ORG:FileFirm',
-          'TEL;TYPE=CELL:+17703433911',
-          'URL:https://getfilefirm.com',
-          'NOTE:Your FileFirm business assistant. Text HELP anytime.',
-          'END:VCARD'
-        ].join('\n');
-
-        const vcardBase64 = Buffer.from(vcard).toString('base64');
-        const vcardDataUri = 'data:text/vcard;base64,' + vcardBase64;
-
         await client.messages.create({
           body: '',
           from: process.env.TWILIO_PHONE_NUMBER,
@@ -674,7 +659,7 @@ app.post("/sms", async (req, res) => {
     .eq("phone", from);
 
   return reply(res,
-    `Got it. Reply HELP to see what I can do, or STATUS to check where everything stands. I'll reach out when something needs your attention. 🤝`
+    `Got it. Reply HELP to see what I can do, or STATUS to check where your business stands. I'll reach out when something needs your attention. — Cadence 🤝`
   );
 });
 
@@ -750,6 +735,13 @@ app.get("/terms", (req, res) => {
   <h2>Contact</h2>
   <p>hello@getfilefirm.com | FileFirm is a product of JS Elizabeth &amp; Companies.</p>
   </body></html>`);
+});
+
+// ── Cadence vCard ─────────────────────────────────────────────────────────
+app.get("/cadence.vcf", (req, res) => {
+  res.setHeader("Content-Type", "text/vcard; charset=utf-8");
+  res.setHeader("Content-Disposition", "attachment; filename=\"Cadence.vcf\"");
+  res.sendFile(path.join(__dirname, "public", "cadence.vcf"));
 });
 
 // ── State Guides ──────────────────────────────────────────────────────────
