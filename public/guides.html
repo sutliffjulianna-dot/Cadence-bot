@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>State Business Filing Guides — FileFirm</title>
+<meta name="description" content="Free state-by-state guides for LLC and business annual report filing. Find your state's deadline, fee, and step-by-step instructions."/>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231A56DB'/%3E%3Cpath d='M9 8h14v3.5H13v3h8.5v3H13V24H9V8z' fill='white'/%3E%3C/svg%3E"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#F7F8FA;--surface:#fff;--border:#E4E7EC;
+  --fg:#0F1117;--fg-muted:#6B7280;--fg-subtle:#9CA3AF;
+  --accent:#1A56DB;--accent-dark:#1447B3;--accent-pale:#EEF4FF;
+  --green:#059669;--green-pale:#ECFDF5;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0D0F14;--surface:#161A23;--border:#2A3042;
+  --fg:#F0F2F8;--fg-muted:#8B92A5;--fg-subtle:#555E73;
+  --accent:#3B82F6;--accent-dark:#2563EB;--accent-pale:#1E2D4A;
+  --green:#34D399;--green-pale:#052e16;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0D0F14;--surface:#161A23;--border:#2A3042;
+  --fg:#F0F2F8;--fg-muted:#8B92A5;--fg-subtle:#555E73;
+  --accent:#3B82F6;--accent-dark:#2563EB;--accent-pale:#1E2D4A;
+  --green:#34D399;--green-pale:#052e16;
+  color-scheme:dark;
+}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--fg);line-height:1.6;min-height:100vh}
+
+/* ── Nav ── */
+.nav{background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:56px;position:sticky;top:0;z-index:10}
+.nav-logo{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:17px;color:var(--accent);text-decoration:none;display:flex;align-items:center;gap:8px}
+.logo-mark{width:28px;height:28px;background:var(--accent);border-radius:7px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.nav-cta{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}
+
+/* ── Hero ── */
+.hero{text-align:center;padding:64px 24px 48px;max-width:720px;margin:0 auto}
+.hero-eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:12px}
+.hero h1{font-family:'Space Grotesk',sans-serif;font-size:clamp(28px,5vw,42px);font-weight:700;line-height:1.15;margin-bottom:16px}
+.hero p{font-size:16px;color:var(--fg-muted);max-width:520px;margin:0 auto 32px}
+
+/* ── State picker ── */
+.picker-wrap{max-width:480px;margin:0 auto 48px;position:relative}
+.picker-wrap select{width:100%;padding:14px 16px;font-size:16px;font-family:'Inter',sans-serif;background:var(--surface);color:var(--fg);border:1.5px solid var(--border);border-radius:10px;appearance:none;cursor:pointer}
+.picker-wrap::after{content:"▾";position:absolute;right:16px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--fg-muted)}
+
+/* ── Guide card ── */
+.guide-wrap{max-width:720px;margin:0 auto;padding:0 24px 64px}
+.guide-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;display:none}
+.guide-card.visible{display:block}
+.guide-header{background:var(--accent);color:#fff;padding:28px 32px}
+.guide-header h2{font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;margin-bottom:4px}
+.guide-header p{font-size:14px;opacity:.85}
+.guide-body{padding:28px 32px}
+.meta-row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:28px}
+.meta-pill{background:var(--accent-pale);color:var(--accent);border-radius:20px;padding:6px 14px;font-size:13px;font-weight:600}
+.section-title{font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-muted);margin-bottom:12px}
+.steps{list-style:none;counter-reset:steps;display:flex;flex-direction:column;gap:16px;margin-bottom:28px}
+.steps li{counter-increment:steps;display:flex;gap:14px;align-items:flex-start}
+.step-num{width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+.step-text strong{display:block;font-size:14px;font-weight:600;margin-bottom:2px}
+.step-text span{font-size:13.5px;color:var(--fg-muted)}
+.filing-link{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#fff;text-decoration:none;border-radius:9px;padding:12px 20px;font-weight:600;font-size:14px;margin-top:4px;transition:background .15s}
+.filing-link:hover{background:var(--accent-dark)}
+.tip-box{background:var(--green-pale);border:1px solid var(--green);border-radius:10px;padding:16px 20px;font-size:13.5px;color:var(--fg);margin-top:24px}
+.tip-box strong{color:var(--green)}
+.divider{border:none;border-top:1px solid var(--border);margin:24px 0}
+
+/* ── All states grid ── */
+.all-states{max-width:960px;margin:0 auto;padding:0 24px 80px}
+.all-states h2{font-family:'Space Grotesk',sans-serif;font-size:20px;font-weight:700;margin-bottom:20px}
+.state-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.state-link{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:14px 16px;text-decoration:none;color:var(--fg);font-size:13.5px;font-weight:500;transition:border-color .15s,background .15s;display:flex;justify-content:space-between;align-items:center}
+.state-link:hover{border-color:var(--accent);background:var(--accent-pale)}
+.state-link span{font-size:12px;color:var(--fg-subtle)}
+
+/* ── CTA ── */
+.bottom-cta{text-align:center;padding:48px 24px;background:var(--surface);border-top:1px solid var(--border)}
+.bottom-cta h2{font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;margin-bottom:8px}
+.bottom-cta p{color:var(--fg-muted);font-size:15px;margin-bottom:24px}
+.cta-btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;border-radius:10px;padding:14px 28px;font-weight:700;font-size:15px}
+
+@media(max-width:600px){
+  .guide-header,.guide-body{padding:20px}
+  .meta-row{gap:8px}
+}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <a class="nav-logo" href="/">
+    <div class="logo-mark">
+      <svg width="16" height="16" viewBox="0 0 32 32" fill="none"><path d="M7 6h18v5.5H13.5v3.5H23v5.5H13.5V26H7V6z" fill="white"/></svg>
+    </div>
+    FileFirm
+  </a>
+  <a class="nav-cta" href="/#signup-scroll">Get started free</a>
+</nav>
+
+<div class="hero">
+  <div class="hero-eyebrow">Free Resource</div>
+  <h1>State Business Filing Guides</h1>
+  <p>Everything you need to file your annual report, stay in good standing, and never miss a deadline — by state.</p>
+  <div class="picker-wrap">
+    <select id="statePicker" onchange="showGuide(this.value)">
+      <option value="">Choose your state…</option>
+      <option value="alabama">Alabama</option><option value="alaska">Alaska</option><option value="arizona">Arizona</option><option value="arkansas">Arkansas</option><option value="california">California</option><option value="colorado">Colorado</option><option value="connecticut">Connecticut</option><option value="delaware">Delaware</option><option value="florida">Florida</option><option value="georgia">Georgia</option><option value="hawaii">Hawaii</option><option value="idaho">Idaho</option><option value="illinois">Illinois</option><option value="indiana">Indiana</option><option value="iowa">Iowa</option><option value="kansas">Kansas</option><option value="kentucky">Kentucky</option><option value="louisiana">Louisiana</option><option value="maine">Maine</option><option value="maryland">Maryland</option><option value="massachusetts">Massachusetts</option><option value="michigan">Michigan</option><option value="minnesota">Minnesota</option><option value="mississippi">Mississippi</option><option value="missouri">Missouri</option><option value="montana">Montana</option><option value="nebraska">Nebraska</option><option value="nevada">Nevada</option><option value="new-hampshire">New Hampshire</option><option value="new-jersey">New Jersey</option><option value="new-mexico">New Mexico</option><option value="new-york">New York</option><option value="north-carolina">North Carolina</option><option value="north-dakota">North Dakota</option><option value="ohio">Ohio</option><option value="oklahoma">Oklahoma</option><option value="oregon">Oregon</option><option value="pennsylvania">Pennsylvania</option><option value="rhode-island">Rhode Island</option><option value="south-carolina">South Carolina</option><option value="south-dakota">South Dakota</option><option value="tennessee">Tennessee</option><option value="texas">Texas</option><option value="utah">Utah</option><option value="vermont">Vermont</option><option value="virginia">Virginia</option><option value="washington">Washington</option><option value="west-virginia">West Virginia</option><option value="wisconsin">Wisconsin</option><option value="wyoming">Wyoming</option>
+    </select>
+  </div>
+</div>
+
+<div class="guide-wrap">
+  <div class="guide-card" id="guideCard">
+    <div class="guide-header">
+      <h2 id="guideTitle">State Annual Report Guide</h2>
+      <p id="guideSubtitle">Everything you need to stay in good standing</p>
+    </div>
+    <div class="guide-body">
+      <div class="meta-row" id="metaRow"></div>
+      <div class="section-title">What is an annual report?</div>
+      <p id="guideWhat" style="font-size:14px;color:var(--fg-muted);margin-bottom:24px"></p>
+      <hr class="divider"/>
+      <div class="section-title">How to file — step by step</div>
+      <ol class="steps" id="guideSteps"></ol>
+      <a class="filing-link" id="guideLink" href="#" target="_blank" rel="noopener">Go to official filing portal →</a>
+      <div class="tip-box" id="guideTip"></div>
+    </div>
+  </div>
+</div>
+
+<div class="all-states">
+  <h2>All state guides</h2>
+  <div class="state-grid" id="stateGrid"></div>
+</div>
+
+<div class="bottom-cta">
+  <h2>Never miss a deadline again</h2>
+  <p>FileFirm texts you before every filing is due — so you can focus on running your business.</p>
+  <a class="cta-btn" href="/">Get started free →</a>
+</div>
+
+<script>
+const guides = {
+  "alabama":{"name":"Alabama","deadline":"April 15 (Domestic LLC)","fee":"$50","entity":"LLC, Corp","portal":"sos.alabama.gov","portalUrl":"https://www.sos.alabama.gov/government-records/business-entity-records","what":"Alabama requires most LLCs and corporations to file an annual report with the Secretary of State each year. It confirms your business address, registered agent, and ownership information are current.","tip":"Alabama processes filings online through the Secretary of State portal. Make sure your registered agent address is current before you file."},
+  "alaska":{"name":"Alaska","deadline":"January 2 (Biennial, every 2 years)","fee":"$100 LLC / $200 Corp","entity":"LLC, Corp","portal":"commerce.alaska.gov","portalUrl":"https://www.commerce.alaska.gov/web/cbpl/businesslicensing.aspx","what":"Alaska requires a biennial report filed every two years. It's due by January 2nd of the filing year. Missing it can result in administrative dissolution.","tip":"Alaska's report is only due every two years, but the fee is higher. Set a calendar reminder for January of your filing year."},
+  "arizona":{"name":"Arizona","deadline":"Anniversary month of formation","fee":"$0 (no fee for LLC annual report)","entity":"LLC, Corp","portal":"azcc.gov","portalUrl":"https://ecorp.azcc.gov/","what":"Arizona LLCs file an annual report with the Arizona Corporation Commission. The good news: there's no fee for LLCs. Corporations pay $45.","tip":"Arizona is one of the few states with a $0 annual report fee for LLCs. File online through the AZ Corporation Commission portal."},
+  "arkansas":{"name":"Arkansas","deadline":"May 1","fee":"$150 LLC / $150 Corp","entity":"LLC, Corp","portal":"sos.arkansas.gov","portalUrl":"https://www.sos.arkansas.gov/corps/search_all.php","what":"Arkansas requires an annual franchise tax report due May 1 each year. LLCs and corporations both pay $150. Filing online is the fastest method.","tip":"Arkansas calls it a 'franchise tax report' but it functions like an annual report. File by May 1 to avoid a $25 late fee."},
+  "california":{"name":"California","deadline":"Every 2 years (Statement of Information)","fee":"$20 LLC / $25 Corp","entity":"LLC, Corp","portal":"bizfile.sos.ca.gov","portalUrl":"https://bizfile.sos.ca.gov/","what":"California requires a Statement of Information filed every two years for LLCs (every year for corporations). It confirms your principal address and registered agent.","tip":"New California LLCs must file within 90 days of formation. After that, it's every 2 years. The $800 annual franchise tax is separate from this filing."},
+  "colorado":{"name":"Colorado","deadline":"Anniversary month of formation","fee":"$10","entity":"LLC, Corp","portal":"sos.state.co.us","portalUrl":"https://www.sos.state.co.us/biz/BusinessEntityCriteriaExt.do","what":"Colorado requires a periodic report filed in the anniversary month of your business formation. At just $10, it's one of the most affordable in the country.","tip":"Colorado's $10 fee is among the lowest in the US. File online through the Colorado Secretary of State portal in your anniversary month."},
+  "connecticut":{"name":"Connecticut","deadline":"Anniversary month of formation","fee":"$80 LLC / $150 Corp","entity":"LLC, Corp","portal":"business.ct.gov","portalUrl":"https://www.business.ct.gov/","what":"Connecticut requires an annual report filed in your business's anniversary month each year. The report confirms your registered agent and principal address.","tip":"Connecticut's online portal makes filing quick. Have your registered agent information ready before you start."},
+  "delaware":{"name":"Delaware","deadline":"June 1 (LLC) / March 1 (Corp)","fee":"$300 LLC / varies Corp","entity":"LLC, Corp","portal":"corp.delaware.gov","portalUrl":"https://corp.delaware.gov/paytaxes.shtml","what":"Delaware is the most popular state for incorporation. LLCs pay a flat $300 annual tax due June 1. Corporations pay a franchise tax calculated by shares or assumed par value — the fee can be significant for larger companies.","tip":"Delaware corporations often overpay because the default calculation (authorized shares method) results in higher fees. Use the Assumed Par Value Capital method to potentially pay much less."},
+  "florida":{"name":"Florida","deadline":"May 1 (late fee after)","fee":"$138.75 LLC / $138.75 Corp","entity":"LLC, Corp","portal":"sunbiz.org","portalUrl":"https://dos.myflorida.com/sunbiz/manage-business/efile/annual-report/","what":"Florida requires an annual report filed between January 1 and May 1 each year. After May 1, a $400 late fee applies. Missing it entirely can result in administrative dissolution.","tip":"Florida's late fee ($400) is one of the steepest in the country. Set a reminder for April 1 to give yourself a month buffer before the May 1 deadline."},
+  "georgia":{"name":"Georgia","deadline":"April 1","fee":"$50","entity":"LLC, Corp","portal":"sos.ga.gov","portalUrl":"https://ecorp.sos.ga.gov/","what":"Georgia requires an annual registration filed with the Secretary of State by April 1 each year. The $50 fee covers LLCs and corporations. Missing the deadline results in a $25 late fee and eventual dissolution if not resolved.","tip":"Georgia's online portal (ecorp.sos.ga.gov) is straightforward. Have your registered agent information and business address ready. The whole process takes under 10 minutes."},
+  "hawaii":{"name":"Hawaii","deadline":"Anniversary month of formation","fee":"$15 LLC / $25 Corp","entity":"LLC, Corp","portal":"cca.hawaii.gov","portalUrl":"https://hbe.ehawaii.gov/documents/welcome.html","what":"Hawaii requires an annual report filed in the anniversary month of your business formation. At $15–$25, it's one of the most affordable in the country.","tip":"Hawaii's Business Express portal (hbe.ehawaii.gov) handles online filings. File in your anniversary month each year."},
+  "idaho":{"name":"Idaho","deadline":"Anniversary month of formation","fee":"$0","entity":"LLC, Corp","portal":"sos.idaho.gov","portalUrl":"https://sosbiz.idaho.gov/","what":"Idaho has no annual report fee — it's completely free. You still need to file to keep your business in good standing, but there's no cost involved.","tip":"Idaho is one of the rare states with zero annual report fees. File online through the Idaho Secretary of State portal in your anniversary month."},
+  "illinois":{"name":"Illinois","deadline":"Before your anniversary month","fee":"$75 LLC / $75 Corp","entity":"LLC, Corp","portal":"ilsos.gov","portalUrl":"https://www.ilsos.gov/corporatellc/","what":"Illinois requires an annual report filed before the anniversary month of your business formation. The $75 fee applies to both LLCs and corporations.","tip":"Illinois's online filing portal is available through ilsos.gov. File a month before your anniversary to avoid any processing delays."},
+  "indiana":{"name":"Indiana","deadline":"Biennial (every 2 years) — anniversary month","fee":"$32 LLC / $30 Corp","entity":"LLC, Corp","portal":"inbiz.in.gov","portalUrl":"https://inbiz.in.gov/BOS/Home/Index","what":"Indiana only requires a biennial report — every two years — which keeps things simple. File in your anniversary month during your filing year.","tip":"Indiana's low fee and two-year cycle makes this one of the easier states to stay compliant in. File online through INBiz."},
+  "iowa":{"name":"Iowa","deadline":"April 1 (Biennial, odd years)","fee":"$30 LLC / $45 Corp","entity":"LLC, Corp","portal":"sos.iowa.gov","portalUrl":"https://sos.iowa.gov/business/BiannualReport.html","what":"Iowa requires a biennial report filed every two years, due April 1 in odd-numbered years. The low fee and two-year cycle keep compliance straightforward.","tip":"Iowa only files in odd years. If it's an even year, you're off the hook. Check your formation year to confirm your cycle."},
+  "kansas":{"name":"Kansas","deadline":"April 15","fee":"$55 LLC / $55 Corp","entity":"LLC, Corp","portal":"sos.ks.gov","portalUrl":"https://www.sos.ks.gov/business/business.html","what":"Kansas requires an annual report due April 15 each year. The $55 fee applies regardless of business type. File online to get instant confirmation.","tip":"Kansas's April 15 deadline aligns with tax season — set both reminders at the same time so neither slips."},
+  "kentucky":{"name":"Kentucky","deadline":"June 30","fee":"$15","entity":"LLC, Corp","portal":"sos.ky.gov","portalUrl":"https://www.sos.ky.gov/bus/business/Pages/default.aspx","what":"Kentucky requires an annual report due June 30 each year. At just $15, it's one of the most affordable states for annual compliance.","tip":"Kentucky's June 30 deadline gives you plenty of time after tax season. Set a May reminder so you file with time to spare."},
+  "louisiana":{"name":"Louisiana","deadline":"Anniversary month of formation","fee":"$30 LLC / $30 Corp","entity":"LLC, Corp","portal":"sos.la.gov","portalUrl":"https://coraweb.sos.la.gov/commercialsearch/commercialsearch.aspx","what":"Louisiana requires an annual report filed in your anniversary month each year. The $30 fee applies to LLCs and corporations.","tip":"Louisiana's online filing through the Secretary of State portal is quick. Have your registered agent and principal office address ready."},
+  "maine":{"name":"Maine","deadline":"June 1","fee":"$85 LLC / $85 Corp","entity":"LLC, Corp","portal":"maine.gov","portalUrl":"https://www.maine.gov/sos/cec/corp/","what":"Maine requires an annual report due June 1 each year. Missing the deadline results in a $25 late fee, and continued non-compliance leads to revocation.","tip":"Maine's online filing system is available through the Secretary of State. File before June 1 to avoid the $25 late penalty."},
+  "maryland":{"name":"Maryland","deadline":"April 15","fee":"$300 LLC / $300 Corp (minimum)","entity":"LLC, Corp","portal":"dat.maryland.gov","portalUrl":"https://dat.maryland.gov/SDAT/Pages/Annual-Report.aspx","what":"Maryland's annual report fee is higher than most states — $300 minimum — and includes a personal property return. It's due April 15 each year.","tip":"Maryland's $300 fee covers both the annual report and personal property tax return filed together. File online through the Maryland SDAT portal."},
+  "massachusetts":{"name":"Massachusetts","deadline":"Anniversary month of formation","fee":"$500 LLC / $125 Corp","entity":"LLC, Corp","portal":"corp.sec.state.ma.us","portalUrl":"https://corp.sec.state.ma.us/CorpWeb/CorpSearch/CorpSearch.aspx","what":"Massachusetts requires an annual report filed in your anniversary month. LLC fees are notably higher at $500 — plan for this in your annual budget.","tip":"Massachusetts has one of the highest LLC annual report fees in the country ($500). Budget for it and set your calendar reminder for your anniversary month."},
+  "michigan":{"name":"Michigan","deadline":"February 15","fee":"$25 LLC / $25 Corp","entity":"LLC, Corp","portal":"michigan.gov","portalUrl":"https://www.michigan.gov/lara/bureau-list/bcs/corps","what":"Michigan requires an annual report due February 15 each year. The $25 fee is among the most affordable, and online filing is quick.","tip":"Michigan's February 15 deadline is early in the year — set a January reminder. At $25, it's one of the best deals for annual compliance."},
+  "minnesota":{"name":"Minnesota","deadline":"December 31","fee":"$0 LLC / $0 Corp","entity":"LLC, Corp","portal":"sos.state.mn.us","portalUrl":"https://www.sos.state.mn.us/business-liens/business-filings/annual-renewal/","what":"Minnesota requires an annual renewal due December 31 each year. It's completely free — no filing fee. You still must file to remain in good standing.","tip":"Minnesota is free to file — no excuses for missing it. Due December 31, so set a November reminder to get it done before the holidays."},
+  "mississippi":{"name":"Mississippi","deadline":"April 15","fee":"$0 LLC / $25 Corp","entity":"LLC, Corp","portal":"sos.ms.gov","portalUrl":"https://www.sos.ms.gov/Business-Services/Annual-Reports","what":"Mississippi LLCs file a free annual report due April 15. Corporations pay $25. Missing the deadline leads to a $25 late fee and potential dissolution.","tip":"Mississippi LLC annual reports are free — take 5 minutes and file online before April 15."},
+  "missouri":{"name":"Missouri","deadline":"Biennial (every 2 years)","fee":"No fee","entity":"LLC, Corp","portal":"sos.mo.gov","portalUrl":"https://www.sos.mo.gov/business/corporations/filing","what":"Missouri has no annual report requirement for LLCs. Corporations file a registration report biennially. This makes Missouri one of the easiest states for LLC compliance.","tip":"Missouri LLCs have no annual report — you're off the hook. Corporations should check their biennial filing schedule with the Secretary of State."},
+  "montana":{"name":"Montana","deadline":"April 15","fee":"$15 LLC / $15 Corp","entity":"LLC, Corp","portal":"sos.mt.gov","portalUrl":"https://sosmt.gov/business/","what":"Montana requires an annual report due April 15. The $15 fee is minimal, and online filing through the Secretary of State portal takes just a few minutes.","tip":"Montana's $15 fee and April 15 deadline make it easy to handle alongside your tax filings. Bundle both on the same day."},
+  "nebraska":{"name":"Nebraska","deadline":"Biennial (every 2 years) — April 1","fee":"$30 LLC / $52 Corp","entity":"LLC, Corp","portal":"sos.nebraska.gov","portalUrl":"https://www.sos.ne.gov/business/corp_filing/","what":"Nebraska requires a biennial report every two years, due April 1 in even-numbered years for LLCs. It confirms your registered agent and business address.","tip":"Nebraska files every two years. Check if your formation year puts you on an even or odd cycle — only even years require the LLC biennial report."},
+  "nevada":{"name":"Nevada","deadline":"Last day of anniversary month","fee":"$350 LLC / $200+ Corp","entity":"LLC, Corp","portal":"sos.nv.gov","portalUrl":"https://esos.nv.gov/EntitySearch/OnlineEntitySearch","what":"Nevada requires an annual list filing due in your anniversary month. The $350 LLC fee includes a $200 state business license fee. Despite the higher fee, Nevada remains a popular state for formation due to no state income tax.","tip":"Nevada's $350 annual fee includes both the annual report and business license renewal. File online through the Nevada SOS portal in your anniversary month."},
+  "new-hampshire":{"name":"New Hampshire","deadline":"April 1","fee":"$100 LLC / $100 Corp","entity":"LLC, Corp","portal":"sos.nh.gov","portalUrl":"https://www.sos.nh.gov/corporations/","what":"New Hampshire requires an annual report due April 1. The $100 fee covers LLCs and corporations. File online through the NH Secretary of State portal.","tip":"New Hampshire's April 1 deadline is easy to remember — it falls right at the start of the month after tax season ramp-up. Set a March reminder."},
+  "new-jersey":{"name":"New Jersey","deadline":"Last day of anniversary month","fee":"$75 LLC / $75 Corp","entity":"LLC, Corp","portal":"njportal.com","portalUrl":"https://www.njportal.com/DOR/BusinessFormation","what":"New Jersey requires an annual report due in your anniversary month. The $75 fee applies to LLCs and corporations. File online through the NJ Division of Revenue.","tip":"New Jersey processes online filings quickly. Have your registered agent information and business address handy before you start."},
+  "new-mexico":{"name":"New Mexico","deadline":"No annual report required (LLC)","fee":"$0 LLC","entity":"LLC","portal":"sos.nm.gov","portalUrl":"https://www.sos.nm.gov/business-services/start-a-business/","what":"New Mexico LLCs have no annual report requirement — one of the best states for low ongoing compliance costs. Corporations do file annually.","tip":"If you're an LLC in New Mexico, you have no annual report to file. This is one of the advantages of the state for small business owners."},
+  "new-york":{"name":"New York","deadline":"Biennial (every 2 years)","fee":"$9 LLC / $9 Corp","entity":"LLC, Corp","portal":"dos.ny.gov","portalUrl":"https://www.dos.ny.gov/corps/biennial_statement.html","what":"New York requires a biennial statement every two years. At just $9, the fee is minimal. The report confirms your registered agent and business address.","tip":"New York's $9 biennial fee is one of the lowest in the country. Note that New York LLCs also face a publication requirement and annual filing fee — check dos.ny.gov for details."},
+  "north-carolina":{"name":"North Carolina","deadline":"April 15","fee":"$200 LLC / $20 Corp","entity":"LLC, Corp","portal":"sosnc.gov","portalUrl":"https://www.sosnc.gov/online_services/search/by_title/_Business_Registration","what":"North Carolina requires an annual report due April 15. LLC fees ($200) are significantly higher than corporation fees ($20). File online through the NC Secretary of State portal.","tip":"North Carolina's $200 LLC fee is on the higher end nationally. Budget for it each April. The good news: online filing is quick and straightforward."},
+  "north-dakota":{"name":"North Dakota","deadline":"November 15","fee":"$50 LLC / $25 Corp","entity":"LLC, Corp","portal":"sos.nd.gov","portalUrl":"https://sos.nd.gov/business/business-services/annual-report","what":"North Dakota requires an annual report due November 15. The $50 fee for LLCs is reasonable. File online through the ND Secretary of State portal.","tip":"North Dakota's November 15 deadline is unique — set a reminder for October so you don't miss it during the holiday ramp-up."},
+  "ohio":{"name":"Ohio","deadline":"No annual report required (LLC)","fee":"$0 LLC","entity":"LLC","portal":"sos.state.oh.us","portalUrl":"https://www.sos.state.oh.us/businesses/","what":"Ohio LLCs have no annual report requirement. Corporations must file a biennial report. This makes Ohio one of the easiest states for LLC compliance maintenance.","tip":"Ohio LLCs: no annual report needed. Corporations should check with the Ohio Secretary of State for their biennial filing obligations."},
+  "oklahoma":{"name":"Oklahoma","deadline":"Anniversary month of formation","fee":"$25 LLC / $25 Corp","entity":"LLC, Corp","portal":"sos.ok.gov","portalUrl":"https://www.sos.ok.gov/Corp/filing.aspx","what":"Oklahoma requires an annual certificate of compliance filed in your anniversary month. The $25 fee is affordable, and online filing is straightforward.","tip":"Oklahoma's annual filing is called a 'Certificate of Compliance' but functions as an annual report. File online in your anniversary month."},
+  "oregon":{"name":"Oregon","deadline":"Anniversary month of formation","fee":"$100 LLC / $100 Corp","entity":"LLC, Corp","portal":"sos.oregon.gov","portalUrl":"https://sos.oregon.gov/business/pages/filing.aspx","what":"Oregon requires an annual report filed in your anniversary month. The $100 fee covers LLCs and corporations. File online through the Oregon Secretary of State portal.","tip":"Oregon's $100 fee is mid-range. File in your anniversary month — the online portal is clean and easy to use."},
+  "pennsylvania":{"name":"Pennsylvania","deadline":"Decennial (every 10 years)","fee":"$70","entity":"LLC, Corp","portal":"dos.pa.gov","portalUrl":"https://www.dos.pa.gov/BusinessCharities/Business/RegistrationForms/Pages/default.aspx","what":"Pennsylvania only requires a decennial report every 10 years — one of the most hands-off states for annual compliance. The report confirms your registered office address is current.","tip":"Pennsylvania's decennial report comes around only once a decade. Make sure your registered office address is always current so you receive the state's reminder when it's due."},
+  "rhode-island":{"name":"Rhode Island","deadline":"November 1","fee":"$50 LLC / $50 Corp","entity":"LLC, Corp","portal":"sos.ri.gov","portalUrl":"https://www.sos.ri.gov/divisions/business-services","what":"Rhode Island requires an annual report due November 1. The $50 fee covers LLCs and corporations. File online through the RI Secretary of State portal.","tip":"Rhode Island's November 1 deadline falls just before the holiday season. Set an October reminder so it doesn't get lost."},
+  "south-carolina":{"name":"South Carolina","deadline":"No annual report required (LLC)","fee":"$0 LLC","entity":"LLC","portal":"sos.sc.gov","portalUrl":"https://businessfilings.sc.gov/BusinessFiling","what":"South Carolina LLCs have no annual report requirement. Corporations file annually. This makes South Carolina one of the easiest states for LLC compliance.","tip":"South Carolina LLCs: no annual report required. If you're a corporation, check with the SC Secretary of State for your annual filing requirements."},
+  "south-dakota":{"name":"South Dakota","deadline":"Anniversary month of formation","fee":"$50 LLC / $50 Corp","entity":"LLC, Corp","portal":"sdsos.gov","portalUrl":"https://sdsos.gov/business-services/business-filings/","what":"South Dakota requires an annual report filed in your anniversary month. The $50 fee is standard. File online through the SD Secretary of State portal.","tip":"South Dakota has no state income tax, making it attractive for businesses. Keep annual reports current to maintain your good standing."},
+  "tennessee":{"name":"Tennessee","deadline":"April 1","fee":"$300 minimum LLC","entity":"LLC, Corp","portal":"sos.tn.gov","portalUrl":"https://tnbear.tn.gov/ECommerce/FilingSearch.aspx","what":"Tennessee's annual report fee for LLCs is a minimum of $300 (calculated at $300 per member, with a $3,000 maximum). It's due April 1 each year. Single-member LLCs pay the flat $300 minimum.","tip":"Tennessee's LLC fee is member-based — a single-member LLC pays $300. If you have multiple members, calculate accordingly. The cap is $3,000 regardless of member count."},
+  "texas":{"name":"Texas","deadline":"May 15 (Franchise Tax Report)","fee":"No fee if revenue under $2.47M","entity":"LLC, Corp","portal":"comptroller.texas.gov","portalUrl":"https://comptroller.texas.gov/taxes/franchise/","what":"Texas doesn't have a traditional annual report — instead, businesses file a franchise tax report due May 15. Most small businesses with revenues under $2.47M qualify for the No Tax Due threshold and owe nothing, but must still file the report.","tip":"Even if you owe no franchise tax, you must still file the No Tax Due report by May 15. File through the Texas Comptroller's website. It's free for small businesses under the threshold."},
+  "utah":{"name":"Utah","deadline":"Anniversary month of formation","fee":"$18 LLC / $18 Corp","entity":"LLC, Corp","portal":"corporations.utah.gov","portalUrl":"https://corporations.utah.gov/","what":"Utah requires an annual report filed in your anniversary month. At just $18, Utah is one of the most affordable states for annual compliance. File online through the Utah Division of Corporations.","tip":"Utah's $18 fee is a bargain. File in your anniversary month — the online system is straightforward and quick."},
+  "vermont":{"name":"Vermont","deadline":"Biennial (every 2 years) — March 15","fee":"$35 LLC / $35 Corp","entity":"LLC, Corp","portal":"sos.vermont.gov","portalUrl":"https://www.sos.vermont.gov/corporations/services-fees/","what":"Vermont requires a biennial report every two years, due March 15. The $35 fee covers LLCs and corporations. File online through the Vermont Secretary of State portal.","tip":"Vermont files every two years. Keep track of your cycle (even vs. odd years) so you don't accidentally skip a filing year."},
+  "virginia":{"name":"Virginia","deadline":"Last day of your registration month","fee":"$50 LLC / $100 Corp","entity":"LLC, Corp","portal":"scc.virginia.gov","portalUrl":"https://www.scc.virginia.gov/pages/Virginia-Businesses","what":"Virginia requires an annual report due in the last day of the month your business was registered. The fee is $50 for LLCs and $100 for corporations.","tip":"Virginia's deadline is based on your specific registration month — not a universal date. Check your original formation documents to confirm your month."},
+  "washington":{"name":"Washington","deadline":"Anniversary month of formation","fee":"$71 LLC / $71 Corp","entity":"LLC, Corp","portal":"dor.wa.gov","portalUrl":"https://dor.wa.gov/open-business/register-my-business","what":"Washington requires an annual report filed through the Business Licensing Service in your anniversary month. The $71 fee covers LLCs and corporations.","tip":"Washington state processes annual reports through the Department of Revenue's Business Licensing Service, not the Secretary of State. File at dor.wa.gov."},
+  "west-virginia":{"name":"West Virginia","deadline":"June 30","fee":"$25 LLC / $25 Corp","entity":"LLC, Corp","portal":"wvsos.gov","portalUrl":"https://apps.wv.gov/sos/businessentitysearch/","what":"West Virginia requires an annual report due June 30 each year. The $25 fee is among the most affordable in the country. File online through the WV Secretary of State portal.","tip":"West Virginia's $25 fee and June 30 deadline make it easy to stay compliant. File online in June."},
+  "wisconsin":{"name":"Wisconsin","deadline":"Biennial (every 2 years) — Anniversary quarter","fee":"$25 LLC / $40 Corp","entity":"LLC, Corp","portal":"wdfi.wi.gov","portalUrl":"https://www.wdfi.org/fi/corps/forms/","what":"Wisconsin requires a biennial report every two years, due in the anniversary quarter of your formation. The $25 LLC fee is very affordable.","tip":"Wisconsin's biennial filing is due in the quarter of your formation anniversary — not a fixed date. Track your quarter so you file on time."},
+  "wyoming":{"name":"Wyoming","deadline":"Anniversary month of formation","fee":"$62 minimum LLC (based on assets)","entity":"LLC, Corp","portal":"wyomingbusiness.wyo.gov","portalUrl":"https://wyomingbusiness.wyo.gov/","what":"Wyoming requires an annual report filed in your anniversary month. The fee starts at $62 and is calculated based on Wyoming-based assets, with a minimum of $62. Wyoming is known for having no state income tax and strong privacy protections.","tip":"Wyoming's fee is asset-based with a $62 minimum. For most small businesses, the minimum applies. Wyoming's privacy and tax benefits make it a popular formation state."},
+};
+
+const steps = [
+  {title:"Log in to the state portal",detail:"Go to the official Secretary of State website for your state (linked below). Create an account or log in if you already have one."},
+  {title:"Search for your business",detail:"Enter your business name or registration number to pull up your entity record."},
+  {title:"Review and update your information",detail:"Confirm your business address, registered agent name and address, and any ownership information is current. Update anything that has changed."},
+  {title:"Pay the filing fee",detail:"Enter your payment information. Most states accept credit/debit cards. Keep your confirmation number."},
+  {title:"Save your confirmation",detail:"Download or screenshot your filing confirmation. Store it somewhere safe — you may need it to prove good standing."},
+];
+
+function showGuide(slug) {
+  const g = guides[slug];
+  const card = document.getElementById('guideCard');
+  if (!g) { card.classList.remove('visible'); return; }
+
+  document.getElementById('guideTitle').textContent = g.name + ' Annual Report Guide';
+  document.getElementById('guideSubtitle').textContent = 'Everything you need to stay in good standing in ' + g.name;
+
+  document.getElementById('metaRow').innerHTML = [
+    `<span class="meta-pill">📅 ${g.deadline}</span>`,
+    `<span class="meta-pill">💰 ${g.fee}</span>`,
+    `<span class="meta-pill">🏢 ${g.entity}</span>`,
+  ].join('');
+
+  document.getElementById('guideWhat').textContent = g.what;
+
+  document.getElementById('guideSteps').innerHTML = steps.map((s, i) => `
+    <li>
+      <div class="step-num">${i+1}</div>
+      <div class="step-text"><strong>${s.title}</strong><span>${s.detail}</span></div>
+    </li>
+  `).join('');
+
+  document.getElementById('guideLink').href = g.portalUrl;
+  document.getElementById('guideLink').textContent = 'Go to ' + g.portal + ' →';
+
+  document.getElementById('guideTip').innerHTML = `<strong>💡 Pro tip:</strong> ${g.tip}`;
+
+  card.classList.add('visible');
+  card.scrollIntoView({behavior:'smooth', block:'start'});
+
+  // Update URL hash for SEO/shareability
+  history.pushState(null, '', '/guides/' + slug);
+  document.title = g.name + ' Annual Report Guide — FileFirm';
+}
+
+// Build state grid
+const grid = document.getElementById('stateGrid');
+Object.entries(guides).forEach(([slug, g]) => {
+  const a = document.createElement('a');
+  a.className = 'state-link';
+  a.href = '/guides/' + slug;
+  a.innerHTML = `${g.name} <span>${g.fee}</span>`;
+  a.addEventListener('click', e => { e.preventDefault(); document.getElementById('statePicker').value = slug; showGuide(slug); });
+  grid.appendChild(a);
+});
+
+// Auto-load from URL path
+const pathSlug = location.pathname.replace('/guides/', '').replace('/guides', '').replace('/', '');
+if (pathSlug && guides[pathSlug]) {
+  document.getElementById('statePicker').value = pathSlug;
+  showGuide(pathSlug);
+}
+</script>
+</body>
+</html>
