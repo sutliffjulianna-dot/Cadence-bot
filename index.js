@@ -76,6 +76,7 @@ async function saveUser(user) {
       state: user.data.state || null,
       entity_type: user.data.entityType || null,
       registration_date: user.data.registrationDate || null,
+      email: user.data.email || null,
       last_active: new Date().toISOString(),
     })
     .eq("phone", user.phone);
@@ -179,7 +180,7 @@ function getStateReport(state) {
 // ════════════════════════════════════════════════════════════════════════
 app.post("/signup", async (req, res) => {
   try {
-    const { firstName, phone, state, entityType, smsConsent } = req.body;
+    const { firstName, phone, email, state, entityType, smsConsent } = req.body;
 
     if (!firstName || !phone || !state) {
       return res.status(400).json({ error: "Missing required fields" });
@@ -209,10 +210,11 @@ app.post("/signup", async (req, res) => {
     await supabase.from("members").insert({
       phone: e164,
       first_name: firstName,
+      email: email || null,
       state,
       entity_type: entityType || null,
       onboarding_step: 2,
-      cadence_data: { name: firstName, state, entityType: entityType || "business" },
+      cadence_data: { name: firstName, state, entityType: entityType || "business", email: email || null },
       plan: "free",
       signup_source: "web",
       created_at: new Date().toISOString(),

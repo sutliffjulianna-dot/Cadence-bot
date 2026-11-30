@@ -768,6 +768,11 @@ body{
                   <div class="err-msg" id="phErr">Enter a valid number</div>
                 </div>
               </div>
+              <div class="field">
+                <label for="em">Email <span style="font-weight:400;color:var(--fg-muted)">(for account emergencies only)</span></label>
+                <input type="email" id="em" placeholder="you@example.com" autocomplete="email"/>
+                <div class="err-msg" id="emErr">Enter a valid email</div>
+              </div>
               <div class="field-row">
                 <div class="field">
                   <label for="st">State</label>
@@ -847,15 +852,17 @@ async function handleSubmit(){
   let ok=true;
   const fn=document.getElementById('fn').value.trim();
   const ph=document.getElementById('ph').value.replace(/\D/g,'');
+  const em=document.getElementById('em').value.trim();
   const st=document.getElementById('st').value;
   const et=document.getElementById('et').value;
   const consent=document.getElementById('consent').checked;
 
-  ['fnErr','phErr','stErr'].forEach(hideErr);
-  ['fn','ph','st'].forEach(id=>document.getElementById(id).classList.remove('err'));
+  ['fnErr','phErr','emErr','stErr'].forEach(hideErr);
+  ['fn','ph','em','st'].forEach(id=>document.getElementById(id).classList.remove('err'));
 
   if(!fn){showErr('fnErr','Required');document.getElementById('fn').classList.add('err');ok=false;}
   if(ph.length<10){showErr('phErr','Enter a valid 10-digit number');document.getElementById('ph').classList.add('err');ok=false;}
+  if(!em||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){showErr('emErr','Enter a valid email');document.getElementById('em').classList.add('err');ok=false;}
   if(!st){showErr('stErr','Required');document.getElementById('st').classList.add('err');ok=false;}
   if(!consent){
     // Flash the consent box border instead of an alert (alert() is blocked in artifacts)
@@ -875,7 +882,7 @@ async function handleSubmit(){
     await fetch('/signup',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({firstName:fn,phone:ph,state:st,entityType:et,smsConsent:true})
+      body:JSON.stringify({firstName:fn,phone:ph,email:em,state:st,entityType:et,smsConsent:true})
     });
   } catch(e){}
 
