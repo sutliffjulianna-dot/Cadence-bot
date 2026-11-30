@@ -64,9 +64,11 @@ async function getUser(phone) {
 // ── Save user to Supabase ────────────────────────────────────────────────
 async function saveUser(user) {
   sessionCache[user.phone] = user;
-  await supabase
+  console.log(`[saveUser] phone=${user.phone} step=${user.step}`);
+  const { error: saveErr } = await supabase
     .from("members")
-    .update({
+    .upsert({
+      phone: user.phone,
       onboarding_step: user.step,
       cadence_data: user.data,
       // Pull key fields up to top-level columns for easy admin viewing
@@ -77,8 +79,12 @@ async function saveUser(user) {
       registration_date: user.data.registrationDate || null,
       email: user.data.email || null,
       last_active: new Date().toISOString(),
-    })
-    .eq("phone", user.phone);
+    }, { onConflict: 'phone' });
+  if (saveErr) {
+    console.error(`[saveUser] FAILED phone=${user.phone} step=${user.step}:`, saveErr.message);
+  } else {
+    console.log(`[saveUser] OK phone=${user.phone} step=${user.step}`);
+  }
 }
 
 // ── SMS reply helper ─────────────────────────────────────────────────────
