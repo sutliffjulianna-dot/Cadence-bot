@@ -7,36 +7,40 @@
 <meta name="description" content="Free state-by-state guides for LLC and business annual report filing. Find your state's deadline, fee, and step-by-step instructions."/>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231A56DB'/%3E%3Cpath d='M9 8h14v3.5H13v3h8.5v3H13V24H9V8z' fill='white'/%3E%3C/svg%3E"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet"/>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#F7F8FA;--surface:#fff;--border:#E4E7EC;
-  --fg:#0F1117;--fg-muted:#6B7280;--fg-subtle:#9CA3AF;
-  --accent:#1A56DB;--accent-dark:#1447B3;--accent-pale:#EEF4FF;
+  --bg:#F9F3EB;--surface:#fff;--border:#D6CCB9;
+  --fg:#071E3B;--fg-muted:#4A4035;--fg-subtle:#8A8070;
+  --accent:#3B8DFF;--accent-dark:#2A6FD6;--accent-pale:#EBF3FF;
+  --navy:#071E3B;
   --green:#059669;--green-pale:#ECFDF5;
 }
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0D0F14;--surface:#161A23;--border:#2A3042;
-  --fg:#F0F2F8;--fg-muted:#8B92A5;--fg-subtle:#555E73;
-  --accent:#3B82F6;--accent-dark:#2563EB;--accent-pale:#1E2D4A;
+  --bg:#071020;--surface:#0F1E35;--border:#1E3252;
+  --fg:#E8E0D4;--fg-muted:#A0C0D8;--fg-subtle:#507090;
+  --accent:#5BA3FF;--accent-dark:#4A8FE8;--accent-pale:#0D2040;
   --green:#34D399;--green-pale:#052e16;
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
-  --bg:#0D0F14;--surface:#161A23;--border:#2A3042;
-  --fg:#F0F2F8;--fg-muted:#8B92A5;--fg-subtle:#555E73;
-  --accent:#3B82F6;--accent-dark:#2563EB;--accent-pale:#1E2D4A;
+  --bg:#071020;--surface:#0F1E35;--border:#1E3252;
+  --fg:#E8E0D4;--fg-muted:#A0C0D8;--fg-subtle:#507090;
+  --accent:#5BA3FF;--accent-dark:#4A8FE8;--accent-pale:#0D2040;
   --green:#34D399;--green-pale:#052e16;
   color-scheme:dark;
 }
 body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--fg);line-height:1.6;min-height:100vh}
 
 /* ── Nav ── */
-.nav{background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:56px;position:sticky;top:0;z-index:10}
-.nav-logo{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:17px;color:var(--accent);text-decoration:none;display:flex;align-items:center;gap:8px}
-.logo-mark{width:28px;height:28px;background:var(--accent);border-radius:7px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.nav{background:rgba(249,243,235,0.95);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:0 24px;display:flex;align-items:center;justify-content:space-between;height:60px;position:sticky;top:0;z-index:10}
+.nav-logo{text-decoration:none;display:flex;align-items:center;gap:10px}
+.nav-wordmark{font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:20px;color:var(--navy);letter-spacing:-0.02em}
+.nav-tagline{font-size:12px;font-style:italic;color:var(--fg-subtle);border-left:1px solid var(--border);padding-left:10px;margin-left:2px}
 .nav-cta{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}
+@media(prefers-color-scheme:dark){.nav{background:rgba(7,16,32,0.95)}.nav-wordmark{color:#E8E0D4}}
+@media(max-width:480px){.nav-tagline{display:none}}
 
 /* ── Hero ── */
 .hero{text-align:center;padding:64px 24px 48px;max-width:720px;margin:0 auto}
@@ -53,7 +57,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--fg);line-he
 .guide-wrap{max-width:720px;margin:0 auto;padding:0 24px 64px}
 .guide-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;display:none}
 .guide-card.visible{display:block}
-.guide-header{background:var(--accent);color:#fff;padding:28px 32px}
+.guide-header{background:var(--navy);color:#fff;padding:28px 32px}
 .guide-header h2{font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;margin-bottom:4px}
 .guide-header p{font-size:14px;opacity:.85}
 .guide-body{padding:28px 32px}
@@ -95,12 +99,18 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--fg);line-he
 
 <nav class="nav">
   <a class="nav-logo" href="/">
-    <div class="logo-mark">
-      <svg width="16" height="16" viewBox="0 0 32 32" fill="none"><path d="M7 6h18v5.5H13.5v3.5H23v5.5H13.5V26H7V6z" fill="white"/></svg>
-    </div>
-    FileFirm
+    <svg width="30" height="30" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="48" height="48" rx="11" fill="#071E3B"/>
+      <path d="M13 12 C13 10.3 14.3 9 16 9 L28 9 L35 16 L35 38 C35 39.7 33.7 41 32 41 L16 41 C14.3 41 13 39.7 13 38 Z" fill="#9CB7D9" opacity="0.45"/>
+      <path d="M11 15 C11 13.3 12.3 12 14 12 L26 12 L33 19 L33 38 C33 39.7 31.7 41 30 41 L14 41 C12.3 41 11 39.7 11 38 Z" fill="#9CB7D9" opacity="0.7"/>
+      <path d="M9 18 C9 16.3 10.3 15 12 15 L24 15 L31 22 L31 38 C31 39.7 29.7 41 28 41 L12 41 C10.3 41 9 39.7 9 38 Z" fill="#3B8DFF"/>
+      <rect x="13" y="21" width="12" height="2.5" rx="1.2" fill="white"/>
+      <rect x="13" y="26" width="8.5" height="2.5" rx="1.2" fill="white"/>
+    </svg>
+    <span class="nav-wordmark">FileFirm</span>
+    <span class="nav-tagline">Powered by Cadence.</span>
   </a>
-  <a class="nav-cta" href="/#signup-scroll">Get started free</a>
+  <a class="nav-cta" href="/">Get started free</a>
 </nav>
 
 <div class="hero">

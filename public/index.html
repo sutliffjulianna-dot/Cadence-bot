@@ -7,20 +7,31 @@
 <meta name="color-scheme" content="light dark"/>
 <meta name="description" content="FileFirm sends you simple text reminders for taxes, filings, and business deadlines. Sign up in 60 seconds."/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet"/>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --black:#0A0A0A;
+  /* FileFirm brand palette */
+  --navy:#071E3B;
+  --navy-mid:#0D2D57;
+  --cream:#F9F3EB;
+  --cream-dark:#EEE5D8;
+  --muted-blue:#9CB7D9;
+  --ff-blue:#3B8DFF;
+  --ff-blue-dark:#2A6FD6;
+  --ff-blue-pale:#EBF3FF;
+
+  /* Semantic aliases kept for existing code */
+  --black:#071E3B;
   --white:#FFFFFF;
-  --off-white:#F5F5F5;
-  --gray-100:#F0F0F0;
-  --gray-200:#E0E0E0;
-  --gray-400:#9E9E9E;
-  --gray-600:#616161;
-  --blue:#1473E6;
-  --blue-dark:#0D66D0;
-  --blue-pale:#EBF4FF;
+  --off-white:#F9F3EB;
+  --gray-100:#EEE5D8;
+  --gray-200:#D6CCB9;
+  --gray-400:#8A8070;
+  --gray-600:#4A4035;
+  --blue:#3B8DFF;
+  --blue-dark:#2A6FD6;
+  --blue-pale:#EBF3FF;
   --green:#2D7D46;
   --green-pale:#E8F5EC;
   --red:#D32F2F;
@@ -28,8 +39,8 @@
 html{scroll-behavior:smooth}
 body{
   font-family:'Inter',system-ui,sans-serif;
-  background:var(--white);
-  color:var(--black);
+  background:var(--cream);
+  color:var(--navy);
   font-size:16px;
   line-height:1.5;
   -webkit-font-smoothing:antialiased;
@@ -38,21 +49,43 @@ body{
 /* ── NAV ── */
 nav{
   position:sticky;top:0;z-index:100;
-  background:rgba(255,255,255,0.92);
+  background:rgba(249,243,235,0.95);
   backdrop-filter:blur(12px);
   border-bottom:1px solid var(--gray-200);
   padding:0 5vw;
-  height:56px;
+  height:60px;
   display:flex;align-items:center;justify-content:space-between;
 }
 .nav-logo{
-  font-size:17px;font-weight:700;
-  color:var(--black);letter-spacing:-0.03em;
+  display:flex;align-items:center;gap:10px;
+  text-decoration:none;
 }
-.nav-logo span{color:var(--blue)}
-.nav-right{
-  font-size:13px;color:var(--gray-600);
+.nav-wordmark{
+  font-family:'Playfair Display',Georgia,serif;
+  font-size:20px;font-weight:700;
+  color:var(--navy);letter-spacing:-0.02em;
 }
+.nav-tagline{
+  font-size:12px;font-weight:400;font-style:italic;
+  color:var(--gray-400);
+  border-left:1px solid var(--gray-200);
+  padding-left:10px;margin-left:2px;
+}
+.nav-guides-link{
+  font-size:13px;font-weight:600;
+  color:var(--navy);text-decoration:none;
+  padding:7px 14px;border-radius:7px;
+  border:1.5px solid var(--gray-200);
+  transition:background .15s,border-color .15s;
+}
+.nav-guides-link:hover{background:var(--cream-dark);border-color:var(--gray-400)}
+@media(prefers-color-scheme:dark){
+  nav{background:rgba(7,16,32,0.95)}
+  .nav-wordmark{color:#E8E0D4}
+  .nav-guides-link{color:#9CB7D9;border-color:#1E3252}
+  .nav-guides-link:hover{background:#0F1E35}
+}
+@media(max-width:480px){.nav-tagline{display:none}}
 
 /* ── MAIN LAYOUT ── */
 .page{
@@ -338,78 +371,96 @@ footer a{color:var(--gray-400);text-decoration:underline}
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --black: #F0F0F0;
-    --white: #141414;
-    --off-white: #1C1C1C;
-    --gray-100: #242424;
-    --gray-200: #2E2E2E;
-    --gray-400: #888888;
-    --gray-600: #AAAAAA;
-    --blue: #4DA3FF;
-    --blue-dark: #3A8FE8;
-    --blue-pale: #1A2A3A;
+    --navy:#071E3B;
+    --cream:#F9F3EB;
+    --black: #E8E0D4;
+    --white: #0A1628;
+    --off-white: #0F1E35;
+    --gray-100: #162640;
+    --gray-200: #1E3252;
+    --gray-400: #7090B0;
+    --gray-600: #A0C0D8;
+    --blue: #5BA3FF;
+    --blue-dark: #4A8FE8;
+    --blue-pale: #0D2040;
     --green: #4CAF72;
-    --green-pale: #1A2E22;
+    --green-pale: #0A2018;
     --red: #FF6B6B;
   }
 
-  body { background: #141414; }
+  body { background: #071020; }
 
   nav {
-    background: rgba(20,20,20,0.95);
-    border-bottom-color: #2E2E2E;
+    background: rgba(7,16,32,0.95);
+    border-bottom-color: #1E3252;
   }
 
   .form-card {
-    background: #1C1C1C;
-    border-color: #2E2E2E;
-    box-shadow: 0 4px 24px rgba(0,0,0,0.4);
+    background: #0F1E35;
+    border-color: #1E3252;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.5);
   }
 
   .field input, .field select {
-    background: #242424;
-    border-color: #2E2E2E;
-    color: #F0F0F0;
+    background: #0A1628;
+    border-color: #1E3252;
+    color: #E8E0D4;
   }
 
-  .field input::placeholder { color: #444; }
+  .field input::placeholder { color: #2A4060; }
 
   .field input:focus, .field select:focus {
-    background: #2A2A2A;
-    border-color: #4DA3FF;
+    background: #0D1E38;
+    border-color: #5BA3FF;
   }
 
   .consent-box {
-    background: #1C1C1C;
-    border-color: #2E2E2E;
+    background: #0A1628;
+    border-color: #1E3252;
   }
 
   .bottom-strip {
-    background: #1C1C1C;
-    border-top-color: #2E2E2E;
+    background: #0A1628;
+    border-top-color: #1E3252;
   }
 
   footer {
-    border-top-color: #2E2E2E;
+    border-top-color: #1E3252;
   }
 
-  .divider { background: #2E2E2E; }
+  .divider { background: #1E3252; }
 
   .success-check {
-    background: #1A2E22;
+    background: #0A2018;
     border-color: #4CAF72;
   }
 
-  .submit { background: #4DA3FF; }
-  .submit:hover { background: #3A8FE8; }
+  .submit { background: #3B8DFF; }
+  .submit:hover { background: #2A6FD6; }
 }
 </style>
 </head>
 <body>
 
 <nav>
-  <div class="nav-logo">File<span>Firm</span></div>
-  <div class="nav-right">Powered by Cadence</div>
+  <a class="nav-logo" href="/">
+    <!-- FileFirm F mark — layered file-tab icon -->
+    <svg width="30" height="30" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="48" height="48" rx="11" fill="#071E3B"/>
+      <!-- back layer -->
+      <path d="M13 12 C13 10.3 14.3 9 16 9 L28 9 L35 16 L35 38 C35 39.7 33.7 41 32 41 L16 41 C14.3 41 13 39.7 13 38 Z" fill="#9CB7D9" opacity="0.45"/>
+      <!-- mid layer -->
+      <path d="M11 15 C11 13.3 12.3 12 14 12 L26 12 L33 19 L33 38 C33 39.7 31.7 41 30 41 L14 41 C12.3 41 11 39.7 11 38 Z" fill="#9CB7D9" opacity="0.7"/>
+      <!-- front layer / F shape -->
+      <path d="M9 18 C9 16.3 10.3 15 12 15 L24 15 L31 22 L31 38 C31 39.7 29.7 41 28 41 L12 41 C10.3 41 9 39.7 9 38 Z" fill="#3B8DFF"/>
+      <!-- F letterform cutout -->
+      <rect x="13" y="21" width="12" height="2.5" rx="1.2" fill="white"/>
+      <rect x="13" y="26" width="8.5" height="2.5" rx="1.2" fill="white"/>
+    </svg>
+    <span class="nav-wordmark">FileFirm</span>
+    <span class="nav-tagline">Powered by Cadence.</span>
+  </a>
+  <a class="nav-guides-link" href="/guides">State Guides</a>
 </nav>
 
 <div class="page">
