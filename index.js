@@ -271,6 +271,9 @@ app.post("/sms", async (req, res) => {
   const body = (req.body.Body || "").trim();
   const input = body.toLowerCase();
 
+  console.log(`[sms-in] from=${from} body="${body.substring(0,80)}"`);
+
+
   // Handle MMS (photo) — receipt or mail capture
   const hasPhoto = req.body.NumMedia && parseInt(req.body.NumMedia) > 0;
   const photoUrl = hasPhoto ? req.body.MediaUrl0 : null;
@@ -284,6 +287,7 @@ app.post("/sms", async (req, res) => {
   }
 
   const step = user.step;
+  console.log(`[sms-step] from=${from} step=${step} businessName="${user.data.businessName||''}" state="${user.data.state||''}"`);
 
   // ── Photo received — file it ─────────────────────────────────────────
   if (hasPhoto) {
@@ -407,20 +411,39 @@ app.post("/sms", async (req, res) => {
   }
 
   // STEP 2: Business name
-  if (step === 2) {
+  // If this is a web signup and we don't have businessName yet, ask for it
+  if (step === 2 && !user.data.businessName) {
+    // First text after web signup — they haven't answered the business name question yet
+    // The welcome text already asked "What's the name of your business?" so capture this reply
     user.data.businessName = body;
     user.step = 3;
 
     if (user.data.state && user.data.entityType) {
+      // Web signup already gave us state + entity — skip straight to registration date
       user.step = 5;
       await saveUser(user);
+      console.log(`[step2→5] ${from} business: ${body}`);
       return reply(res,
-        `Got it — ${body} is all set in my system.\n\nWhen did you register your business? Approximate month and year is fine.\n\n(Example: March 2021)\n\nIf you haven't registered yet, just reply NOT YET.`
+        `Got it — ${body} is locked in. 🤝\n\nWhen did you register your business? Approximate month and year is fine.\n\n(Example: March 2021)\n\nIf you haven't registered yet, reply NOT YET.`
       );
     }
 
     await saveUser(user);
-    return reply(res, `Got it. What state is ${user.data.businessName} registered in?`);
+    console.log(`[step2→3] ${from} business: ${body}`);
+    return reply(res, `Got it. What state is ${body} registered in?`);
+  }
+
+  if (step === 2 && user.data.businessName) {
+    // Edge case: already have businessName but still at step 2 — advance
+    user.step = user.data.state && user.data.entityType ? 5 : 3;
+    await saveUser(user);
+    console.log(`[step2-reask] ${from} already had businessName, advancing to step ${user.step}`);
+    if (user.step === 5) {
+      return reply(res,
+        `When did you register ${user.data.businessName}? Approximate month and year is fine.\n\n(Example: March 2021)\n\nIf you haven't registered yet, reply NOT YET.`
+      );
+    }
+    return reply(res, `What state is ${user.data.businessName} registered in?`);
   }
 
   // STEP 3: State

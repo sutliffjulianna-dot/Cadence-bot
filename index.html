@@ -875,7 +875,7 @@ async function handleSubmit(){
     await fetch('/signup',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({firstName:fn,phone:ph,state:st,entityType:et})
+      body:JSON.stringify({firstName:fn,phone:ph,state:st,entityType:et,smsConsent:true})
     });
   } catch(e){}
 
