@@ -460,10 +460,21 @@ app.post("/sms", async (req, res) => {
   if (step === 4) {
     const types = { "1":"LLC","2":"Sole Proprietor","3":"S-Corp","4":"C-Corp","5":"Partnership","6":"Not registered yet","7":"Not sure" };
     user.data.entityType = types[input] || body;
+
+    // If not registered or not sure, skip the registration date question
+    if (input === "6" || input === "7" || user.data.entityType === "Not registered yet" || user.data.entityType === "Not sure") {
+      user.data.registrationDate = null;
+      user.step = 6;
+      await saveUser(user);
+      return reply(res,
+        `Got it — no problem! You can still use FileFirm to track your compliance as you get set up.\n\nHave you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I don't know what that is`
+      );
+    }
+
     user.step = 5;
     await saveUser(user);
     return reply(res,
-      `When did you register ${user.data.businessName}? Approximate month and year is fine.\n\n(Example: March 2021)\n\nIf you haven't registered yet, just reply NOT YET.`
+      `When did you register ${user.data.businessName}? Approximate month and year is fine.\n\n(Example: March 2021)`
     );
   }
 
