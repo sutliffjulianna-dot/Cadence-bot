@@ -467,7 +467,7 @@ app.post("/sms", async (req, res) => {
       user.step = 6;
       await saveUser(user);
       return reply(res,
-        `Got it — no problem! You can still use FileFirm to track your compliance as you get set up.\n\nHave you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I don't know what that is`
+        `Got it — no problem! You can still use FileFirm to track your compliance as you get set up.\n\nHave you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I don't know what that is\n4️⃣ How do I know if I need to file one?`
       );
     }
 
@@ -492,7 +492,7 @@ app.post("/sms", async (req, res) => {
 
     await saveUser(user);
     return reply(res,
-      `Have you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I don't know what that is`
+      `Have you filed your ${user.data.state} annual report this year?\n\n1️⃣ Yes, I filed it\n2️⃣ No, not yet\n3️⃣ I don't know what that is\n4️⃣ How do I know if I need to file one?`
     );
   }
 
@@ -501,6 +501,13 @@ app.post("/sms", async (req, res) => {
     user.data.annualReport = input;
     user.step = 7;
     await saveUser(user);
+
+    if (input === "4" || input.includes("how do i know") || input.includes("do i need")) {
+      const reportInfo = getStateReport(user.data.state);
+      return reply(res,
+        `Great question! In ${user.data.state}, most business entities (LLCs, corporations, etc.) are required to file an annual report with the state each year.\n\nIt's basically a check-in that keeps your business in good standing — confirming your address, registered agent, and ownership info are current.\n\nFor your ${user.data.entityType} in ${user.data.state}: ${reportInfo}\n\nMissing it can result in fines or your business being administratively dissolved.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+      );
+    }
 
     if (input === "3" || input.includes("don't know") || input.includes("not sure")) {
       const reportInfo = getStateReport(user.data.state);
