@@ -32,10 +32,8 @@ const sessionCache = {};
 
 // ── Get or create user from Supabase ────────────────────────────────────
 async function getUser(phone) {
-  // Check cache first
-  if (sessionCache[phone]) return sessionCache[phone];
-
-  // Try to find existing user in Supabase
+  // Always read from Supabase — do NOT use cache as source of truth for step.
+  // Cache is wiped on every deploy; Supabase is the only persistent state.
   const { data, error } = await supabase
     .from("members")
     .select("*")
@@ -43,8 +41,9 @@ async function getUser(phone) {
     .single();
 
   if (data) {
-    sessionCache[phone] = { phone, step: data.onboarding_step || 0, data: data.cadence_data || {} };
-    return sessionCache[phone];
+    const user = { phone, step: data.onboarding_step || 0, data: data.cadence_data || {} };
+    sessionCache[phone] = user;
+    return user;
   }
 
   // New user — create record in Supabase
@@ -500,6 +499,49 @@ app.post("/sms", async (req, res) => {
 
   // STEP 6: Annual report
   if (step === 6) {
+
+    // Sub-step: they said "not filed" and we asked if they want help — catch that reply
+    if (user.data.annualReportStatus === "not_filed") {
+      if (input === "1" || input.includes("show me") || input.includes("myself") || input.includes("how")) {
+        // DIY guide — state-specific filing link
+        const stateFilingLinks = {
+          "georgia": "sos.ga.gov → Corporations Division → Annual Registration ($50 fee, due April 1)",
+          "florida": "sunbiz.org → Annual Reports ($138.75 for LLC, due May 1)",
+          "texas": "sos.texas.gov → Annual franchise tax report (due May 15)",
+          "california": "bizfile.sos.ca.gov → Statement of Information ($20, due every 2 years)",
+          "new york": "dos.ny.gov → Biennial Statement ($9, due every 2 years)",
+          "north carolina": "sosnc.gov → Annual Report ($200 LLC, due April 15)",
+          "illinois": "ilsos.gov → Annual Report ($75, due before anniversary month)",
+        };
+        const stateKey = (user.data.state || "").toLowerCase();
+        const filingInfo = stateFilingLinks[stateKey] || `your state's Secretary of State website (search "${user.data.state} annual report filing")`;
+        user.data.annualReportStatus = "diy";
+        user.step = 7;
+        await saveUser(user);
+        return reply(res,
+          `Here's how to file your ${user.data.state} annual report:\n\n1. Go to: ${filingInfo}\n2. Search for your business by name\n3. Confirm your business info is current\n4. Pay the filing fee\n5. Save your confirmation number\n\nMost people finish in under 15 minutes. I'll send you a reminder next year before it's due so you never miss it again. 👏\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+        );
+      }
+
+      if (input === "2" || input.includes("someone") || input.includes("handle") || input.includes("for me")) {
+        // Paywall — they want us to file for them
+        user.data.annualReportStatus = "wants_help";
+        user.step = 7;
+        await saveUser(user);
+        return reply(res,
+          `We've got you. 🤝\n\nFileFirm Pro includes done-for-you annual report filing so you never have to touch the state portal.\n\nPro plan: $29/month\n• We file your annual report\n• Deadline tracking for all filings\n• Estimated tax reminders\n• Priority text support\n\nReply PRO to get started, or visit getfilefirm.com to sign up.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+        );
+      }
+
+      // "No, I'll handle it myself" — acknowledge and move on
+      user.data.annualReportStatus = "self_handle";
+      user.step = 7;
+      await saveUser(user);
+      return reply(res,
+        `Got it — I'll send you a reminder before the deadline so you don't forget. 📅\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+      );
+    }
+
     user.data.annualReport = input;
     user.step = 7;
     await saveUser(user);
@@ -524,15 +566,18 @@ app.post("/sms", async (req, res) => {
       );
     }
 
-    if (input === "2" || input.includes("no")) {
+    if (input === "2" || input.includes("no") || input.includes("not yet")) {
       const reportInfo = getStateReport(user.data.state);
+      user.data.annualReportStatus = "not_filed";
+      await saveUser(user);
       return reply(res,
-        `Got it — I've made a note. Your ${user.data.state} report is due ${reportInfo}. I'll remind you before it's due.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+        `No worries — you're not alone. Here's why it matters:\n\n📋 Your ${user.data.state} annual report is basically your business checking in with the state each year. It confirms your address, registered agent, and ownership are current.\n\nSkipping it can lead to:\n• Late fees (usually $50–$500+)\n• Loss of "good standing" status\n• Your business being administratively dissolved\n\nFor your ${user.data.entityType} in ${user.data.state}: ${reportInfo}\n\nWould you like help filing it?\n\n1️⃣ Yes — show me how to do it myself\n2️⃣ Yes — I want someone to handle it for me\n3️⃣ No, I'll take care of it on my own`
       );
     }
 
+    // "Yes filed it" — warm acknowledgment, move on
     return reply(res,
-      `Great — you're on top of it. ✓\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+      `That's great — you're ahead of most business owners! ✓\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
     );
   }
 
