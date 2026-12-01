@@ -65,25 +65,48 @@ async function getUser(phone) {
 async function saveUser(user) {
   sessionCache[user.phone] = user;
   console.log(`[saveUser] phone=${user.phone} step=${user.step}`);
-  const { error: saveErr } = await supabase
+
+  const payload = {
+    onboarding_step: user.step,
+    cadence_data: user.data,
+    first_name: user.data.name || null,
+    business_name: user.data.businessName || null,
+    state: user.data.state || null,
+    entity_type: user.data.entityType || null,
+    registration_date: user.data.registrationDate || null,
+    email: user.data.email || null,
+    last_active: new Date().toISOString(),
+  };
+
+  // Try UPDATE first
+  const { data: updated, error: updateErr } = await supabase
     .from("members")
-    .upsert({
+    .update(payload)
+    .eq("phone", user.phone)
+    .select("phone");
+
+  if (updateErr) {
+    console.error(`[saveUser] UPDATE FAILED phone=${user.phone}:`, updateErr.message);
+    return;
+  }
+
+  // If no row was matched, INSERT instead
+  if (!updated || updated.length === 0) {
+    console.log(`[saveUser] No row found — inserting phone=${user.phone}`);
+    const { error: insertErr } = await supabase.from("members").insert({
       phone: user.phone,
-      onboarding_step: user.step,
-      cadence_data: user.data,
-      // Pull key fields up to top-level columns for easy admin viewing
-      first_name: user.data.name || null,
-      business_name: user.data.businessName || null,
-      state: user.data.state || null,
-      entity_type: user.data.entityType || null,
-      registration_date: user.data.registrationDate || null,
-      email: user.data.email || null,
-      last_active: new Date().toISOString(),
-    }, { onConflict: 'phone' });
-  if (saveErr) {
-    console.error(`[saveUser] FAILED phone=${user.phone} step=${user.step}:`, saveErr.message);
+      ...payload,
+      plan: "free",
+      signup_source: "text",
+      created_at: new Date().toISOString(),
+    });
+    if (insertErr) {
+      console.error(`[saveUser] INSERT FAILED phone=${user.phone}:`, insertErr.message);
+    } else {
+      console.log(`[saveUser] INSERT OK phone=${user.phone} step=${user.step}`);
+    }
   } else {
-    console.log(`[saveUser] OK phone=${user.phone} step=${user.step}`);
+    console.log(`[saveUser] UPDATE OK phone=${user.phone} step=${user.step}`);
   }
 }
 
