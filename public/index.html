@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23071E3B'/%3E%3Cpath d='M6 9C6 8.4 6.4 8 7 8H19C23 8 26 11 26 15V19C25 18 23.5 17 21.5 17H10V27C10 29.5 8.5 31 6 31.5V9Z' fill='%23F9F3EB' opacity='0.42'/%3E%3Cpath d='M5 11C5 10.4 5.4 10 6 10H18C22 10 25 13 25 17V21C24 20 22.5 19 20.5 19H9V28C9 30.5 7.5 32 5 32V11Z' fill='%239CB7D9' opacity='0.72'/%3E%3Cpath d='M4 13C4 12.4 4.4 12 5 12H17C21 12 24 15 24 19V23C23 22 21.5 21 19.5 21H8V29C8 31 6.5 32 4 32V13Z' fill='%233B8DFF'/%3E%3C/svg%3E"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>FileFirm — Business compliance by text.</title>
 <meta name="color-scheme" content="light dark"/>
@@ -39,7 +40,7 @@
 html{scroll-behavior:smooth}
 body{
   font-family:'Inter',system-ui,sans-serif;
-  background:var(--cream);
+  background:var(--white);
   color:var(--navy);
   font-size:16px;
   line-height:1.5;
@@ -444,18 +445,15 @@ footer a{color:var(--gray-400);text-decoration:underline}
 
 <nav>
   <a class="nav-logo" href="/">
-    <!-- FileFirm F mark — layered file-tab icon -->
-    <svg width="30" height="30" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <!-- FileFirm F mark — 3-layer curved F, matches brand suite -->
+    <svg width="34" height="34" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="FileFirm" role="img">
       <rect width="48" height="48" rx="11" fill="#071E3B"/>
-      <!-- back layer -->
-      <path d="M13 12 C13 10.3 14.3 9 16 9 L28 9 L35 16 L35 38 C35 39.7 33.7 41 32 41 L16 41 C14.3 41 13 39.7 13 38 Z" fill="#9CB7D9" opacity="0.45"/>
-      <!-- mid layer -->
-      <path d="M11 15 C11 13.3 12.3 12 14 12 L26 12 L33 19 L33 38 C33 39.7 31.7 41 30 41 L14 41 C12.3 41 11 39.7 11 38 Z" fill="#9CB7D9" opacity="0.7"/>
-      <!-- front layer / F shape -->
-      <path d="M9 18 C9 16.3 10.3 15 12 15 L24 15 L31 22 L31 38 C31 39.7 29.7 41 28 41 L12 41 C10.3 41 9 39.7 9 38 Z" fill="#3B8DFF"/>
-      <!-- F letterform cutout -->
-      <rect x="13" y="21" width="12" height="2.5" rx="1.2" fill="white"/>
-      <rect x="13" y="26" width="8.5" height="2.5" rx="1.2" fill="white"/>
+      <!-- Top layer: warm cream highlight -->
+      <path d="M13 9C13 8.4 13.4 8 14 8H29C34.5 8 39 12.5 39 18V23C37.5 21 35 19.5 32 19.5H17.5V35C17.5 38.5 15.5 40.5 13 41V9Z" fill="#F9F3EB" opacity="0.42"/>
+      <!-- Middle layer: muted blue -->
+      <path d="M11 12C11 11.4 11.4 11 12 11H27C32.5 11 37 15.5 37 21V26C35.5 24 33 22.5 30 22.5H15.5V37C15.5 40.5 13.5 42 11 42.5V12Z" fill="#9CB7D9" opacity="0.72"/>
+      <!-- Front layer: FileFirm blue -->
+      <path d="M9 15C9 14.4 9.4 14 10 14H25C30.5 14 35 18.5 35 24V29C33.5 27 31 25.5 28 25.5H13.5V40C13.5 42.5 11.5 44 9 44.5V15Z" fill="#3B8DFF"/>
     </svg>
     <span class="nav-wordmark">FileFirm</span>
     <span class="nav-tagline">Powered by Cadence.</span>
