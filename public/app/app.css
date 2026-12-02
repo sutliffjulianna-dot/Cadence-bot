@@ -1,0 +1,393 @@
+/* FileFirm customer dashboard — "filing cabinet" design.
+   Brand: Deep Navy #071E3B · Warm Cream #F9F3EB · Muted Blue #9CB7D9 · FileFirm Blue #3B8DFF */
+
+:root{
+  --navy:#071E3B;
+  --navy-2:#0C2A4F;          /* desk edge / preview bar (a step lighter than navy) */
+  --cream:#F9F3EB;
+  --muted-blue:#9CB7D9;
+  --blue:#3B8DFF;
+  --blue-ink:#1F6FE0;        /* FileFirm Blue darkened for text on cream (contrast) */
+
+  --paper:#FFFDF9;           /* loose sheets */
+  --manila:#EADFC9;          /* folder front */
+  --manila-deep:#DCCDAE;     /* folder back / inactive tabs */
+  --manila-edge:#C7B48D;
+  --ink:#0E2644;
+  --ink-soft:#4A5A72;
+  --ink-faint:#6B7A90;
+  --rule:#E3D8C4;
+  --amber:#8A5A00;
+  --amber-bg:#FBEFD2;
+  --ok:#1E6B47;
+
+  --serif:'Newsreader',Georgia,'Times New Roman',serif;
+  --sans:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+
+  --tab-h:46px;
+  --cap:28px;
+  --radius:14px;
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--navy);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+a{color:inherit}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:4px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ───────── Preview bar (not product UI) ───────── */
+.preview-bar{
+  display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;
+  background:var(--navy-2);color:var(--muted-blue);
+  padding:8px 20px;font-size:12px;
+}
+.preview-tag{font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--cream)}
+.preview-group{display:inline-flex;gap:4px;align-items:center}
+.preview-lbl{margin-right:4px}
+.preview-bar button{
+  background:transparent;border:1px solid rgba(156,183,217,.35);color:var(--muted-blue);
+  padding:3px 10px;border-radius:999px;cursor:pointer;font-size:12px;
+}
+.preview-bar button[aria-pressed="true"]{background:var(--cream);color:var(--navy);border-color:var(--cream);font-weight:600}
+
+/* ───────── Desk & masthead ───────── */
+.desk{max-width:1140px;margin:0 auto;padding:20px 20px 40px}
+.masthead{display:flex;align-items:center;justify-content:space-between;padding:6px 4px 18px;color:var(--cream)}
+.brand{display:inline-flex;align-items:center;gap:12px;text-decoration:none}
+.brand-mark svg{width:38px;height:38px;display:block}
+.brand-name{font-family:var(--serif);font-weight:600;font-size:24px;letter-spacing:.01em}
+.masthead-right{display:flex;align-items:center;gap:16px;font-size:13px;color:var(--muted-blue)}
+.plan-link{
+  text-decoration:none;color:var(--cream);border:1px solid rgba(156,183,217,.45);
+  padding:4px 12px;border-radius:999px;font-weight:500;
+}
+.plan-link:hover{background:rgba(156,183,217,.15)}
+
+/* ───────── Folder tabs ─────────
+   Row of tabs sits directly on the sheet. The active tab and the sheet share one
+   colour and there is no border/shadow between them, so they read as one surface.
+   Inactive tabs are the same silhouette, a step lower, in deeper manila, and sit
+   behind the sheet's top edge (z-index) so they look layered behind it.        */
+.cabinet{position:relative}
+.folders{
+  display:flex;align-items:flex-end;
+  height:var(--tab-h);
+  position:relative;
+  padding-left:2px;
+  overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:none;-ms-overflow-style:none;
+  -webkit-overflow-scrolling:touch;
+  /* let neighbouring tabs overlap without clipping their shoulders */
+}
+.folders::-webkit-scrollbar{display:none}
+
+.folder-tab{
+  --tab-bg:var(--manila-deep);
+  --tab-fg:#2A3B57;
+  position:relative;flex:0 0 auto;
+  display:flex;align-items:stretch;
+  height:calc(var(--tab-h) - 6px);          /* inactive: 6px lower */
+  margin-left:calc(var(--cap) * -.55);       /* overlap neighbours */
+  text-decoration:none;color:var(--tab-fg);
+  filter:drop-shadow(-2px 0 2px rgba(7,30,59,.28));
+  z-index:calc(5 - var(--i));                /* left tab sits over the one to its right */
+  transition:height .18s ease,transform .18s ease;
+}
+.folder-tab:first-child{margin-left:0}
+.folder-tab .cap{flex:0 0 var(--cap);width:var(--cap);height:100%;display:block}
+.folder-tab .cap path{fill:var(--tab-bg)}
+.folder-tab .label{
+  flex:1 1 auto;background:var(--tab-bg);
+  display:flex;align-items:center;justify-content:center;
+  padding:0 2px;margin:0 -1px;                /* hide hairline seams between cap and body */
+  font-family:var(--serif);font-weight:600;font-size:16px;letter-spacing:.01em;white-space:nowrap;
+}
+.folder-tab:hover{--tab-bg:#E4D6B8}
+
+.folder-tab[aria-current="page"]{
+  --tab-bg:var(--cream);--tab-fg:var(--navy);
+  height:calc(var(--tab-h) + 2px);            /* +2px overlaps the sheet: no seam */
+  margin-bottom:-2px;
+  z-index:20;
+  filter:drop-shadow(-1px -1px 2px rgba(7,30,59,.22)) drop-shadow(2px -1px 2px rgba(7,30,59,.22));
+}
+
+/* ───────── The sheet (content area) ───────── */
+.sheet{
+  position:relative;z-index:10;
+  background:var(--cream);
+  border-radius:0 var(--radius) var(--radius) var(--radius);
+  padding:36px 40px 44px;
+  min-height:560px;
+  box-shadow:0 18px 40px rgba(2,10,22,.45);
+  outline:none;
+}
+.sheet.is-opening{animation:openFolder .22s ease-out}
+@keyframes openFolder{from{opacity:.0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .sheet.is-opening{animation:none}
+  .folder-tab,.folder-card *{transition:none!important}
+}
+
+.desk-foot{margin-top:22px;text-align:center;font-family:var(--serif);font-size:15px;color:var(--muted-blue)}
+
+/* ───────── Typography ───────── */
+h1,h2,h3{font-family:var(--serif);font-weight:600;color:var(--navy);letter-spacing:.005em}
+h1{font-size:34px;line-height:1.15}
+h2{font-size:24px;line-height:1.2}
+h3{font-size:18px;line-height:1.3}
+.eyebrow{font-family:var(--sans);font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint)}
+.lede{color:var(--ink-soft);font-size:16px;max-width:62ch;margin-top:8px}
+.muted{color:var(--ink-soft)}
+.faint{color:var(--ink-faint);font-size:13px}
+.section{margin-top:44px}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.page-head{margin-bottom:8px}
+
+/* Honest-data badges */
+.badge{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+  padding:3px 9px;border-radius:999px;white-space:nowrap;
+}
+.badge.demo{background:var(--amber-bg);color:var(--amber)}
+.badge.needs{background:#E8EEF7;color:#2D4A73}
+.demo-ribbon{
+  background:var(--amber-bg);color:var(--amber);
+  padding:8px 14px;border-radius:8px;font-size:13px;margin-bottom:24px;
+}
+
+/* ───────── Welcome ───────── */
+.welcome .date{margin-bottom:6px}
+.welcome p.lede strong{color:var(--navy);font-weight:600}
+
+/* ───────── Desk memo ───────── */
+.memo{
+  background:var(--paper);
+  border:1px solid var(--rule);
+  border-radius:4px;
+  padding:22px 26px 24px;
+  box-shadow:0 1px 0 var(--rule),0 8px 16px -10px rgba(7,30,59,.25);
+  position:relative;
+}
+.memo-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.cadence-badge{display:inline-block;width:36px;height:36px;border-radius:50%;overflow:hidden;flex:0 0 auto;background:var(--navy)}
+.cadence-badge img{display:block;width:100%;height:100%;object-fit:cover;transform:scale(1.14)}
+.memo-title{font-family:var(--serif);font-weight:600;font-size:19px;color:var(--navy)}
+.memo-sub{font-size:12px;color:var(--ink-faint)}
+.memo ol{list-style:none;display:grid;gap:14px}
+.memo li{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start}
+.memo .n{
+  font-family:var(--serif);font-weight:600;font-size:18px;color:var(--navy);
+  width:28px;height:28px;border:1.5px solid var(--navy);border-radius:50%;
+  display:grid;place-items:center;line-height:1;
+}
+.tag{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin-right:8px}
+.tag.needs{color:#9A3412}
+.tag.heads{color:#2D4A73}
+.memo .due{display:block;margin-top:2px;font-size:13px;color:var(--ink-faint)}
+.memo-clear{display:flex;gap:14px;align-items:center;color:var(--ink-soft)}
+.memo-clear .check{font-family:var(--serif);font-size:22px;color:var(--ok)}
+
+/* ───────── Filing cabinet: physical folder cards ───────── */
+.cabinet-grid{
+  display:grid;gap:30px 24px;
+  grid-template-columns:repeat(auto-fill,minmax(210px,1fr));
+  padding-top:14px;
+}
+.folder-card{
+  --tab-left:4%;
+  position:relative;display:block;height:150px;text-decoration:none;color:var(--navy);
+  isolation:isolate;
+}
+.folder-card .f-back{
+  position:absolute;left:0;right:0;top:16px;bottom:0;
+  background:var(--manila-deep);border-radius:5px 10px 6px 6px;z-index:1;
+}
+.folder-card .f-tab{
+  position:absolute;top:-16px;left:var(--tab-left);width:40%;height:18px;
+  background:var(--manila-deep);
+  clip-path:polygon(0 100%,9% 8%,14% 0,86% 0,91% 8%,100% 100%);
+  border-radius:3px 3px 0 0;
+}
+.folder-card .f-papers{position:absolute;left:10px;right:10px;top:12px;height:90px;z-index:2;transition:transform .2s ease}
+.folder-card .f-papers i{
+  position:absolute;inset:0;background:var(--paper);border-radius:3px;
+  box-shadow:0 1px 2px rgba(7,30,59,.18);
+}
+.folder-card .f-papers i:nth-child(1){transform:rotate(-1.4deg) translateY(2px)}
+.folder-card .f-papers i:nth-child(2){transform:rotate(.9deg);background:#FFFFFF}
+.folder-card .f-papers i::after{
+  content:"";position:absolute;left:12px;right:30%;top:14px;height:2px;background:var(--rule);
+  box-shadow:0 8px 0 var(--rule),0 16px 0 var(--rule);
+}
+.folder-card .f-front{
+  position:absolute;left:0;right:0;bottom:0;height:98px;z-index:3;
+  background:var(--manila);border-radius:3px 3px 9px 9px;
+  box-shadow:0 -1px 0 rgba(255,255,255,.5) inset,0 -2px 4px rgba(7,30,59,.12),0 6px 10px -6px rgba(7,30,59,.35);
+  padding:16px 16px 0;display:flex;flex-direction:column;gap:2px;
+}
+.folder-card .f-label{font-family:var(--serif);font-weight:600;font-size:18px;line-height:1.2}
+.folder-card .f-count{font-size:12.5px;color:var(--ink-soft)}
+.folder-card:hover .f-papers,.folder-card:focus-visible .f-papers{transform:translateY(-9px)}
+.folder-card:nth-child(3n+2){--tab-left:30%}
+.folder-card:nth-child(3n+3){--tab-left:56%}
+.cabinet-hint{margin-top:18px}
+
+/* ───────── Business overview ───────── */
+.stat-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.stat{background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:16px 18px;min-height:112px;display:flex;flex-direction:column;gap:4px}
+.stat .k{font-size:12px;color:var(--ink-soft);font-weight:500}
+.stat .v{font-family:var(--serif);font-weight:600;font-size:28px;color:var(--navy);line-height:1.1}
+.stat .s{font-size:12.5px;color:var(--ink-faint);margin-top:auto}
+.stat.is-off .v{color:#B9B1A0}
+.stat.is-off{background:transparent;border-style:dashed}
+
+/* locked / waiting blocks */
+.locked{
+  background:transparent;border:1px dashed var(--manila-edge);border-radius:6px;
+  padding:20px 22px;display:grid;gap:10px;
+}
+.locked .ledger{display:grid;gap:8px;max-width:420px}
+.locked .ledger i{display:block;height:8px;border-radius:4px;background:var(--rule)}
+.locked .ledger i:nth-child(2){width:78%}
+.locked .ledger i:nth-child(3){width:54%}
+.locked .msg{color:var(--ink-soft);font-size:14px}
+.locked .msg strong{color:var(--navy)}
+.text-link{color:var(--blue-ink);font-weight:600;text-decoration:underline;text-underline-offset:3px;background:none;border:0;cursor:pointer;padding:0}
+
+/* ───────── Activity feed + stamps ───────── */
+.feed{list-style:none;display:grid;gap:0}
+.feed li{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;padding:14px 0;border-top:1px dashed var(--manila-edge)}
+.feed li:first-child{border-top:0}
+.feed .when{display:block;font-size:12px;color:var(--ink-faint);margin-top:2px}
+.stamp{
+  font-size:10.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
+  color:#2D4A73;border:1.5px solid rgba(45,74,115,.55);border-radius:3px;padding:4px 8px;
+  transform:rotate(-2.5deg);white-space:nowrap;opacity:.85;
+  box-shadow:0 0 0 2px var(--cream) inset;
+}
+
+/* ───────── Record rows (My Firm etc.) ───────── */
+.record{display:grid;gap:0;background:var(--paper);border:1px solid var(--rule);border-radius:6px}
+.record .row{display:grid;grid-template-columns:200px 1fr;gap:16px;padding:14px 20px;border-top:1px solid var(--rule)}
+.record .row:first-child{border-top:0}
+.record dt{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint);padding-top:2px}
+.record dd{color:var(--navy)}
+.record dd .none{color:var(--ink-faint);font-style:italic}
+.timeline{list-style:none;display:grid;gap:12px;border-left:2px solid var(--manila-edge);margin-left:6px;padding-left:20px}
+.timeline li{position:relative}
+.timeline li::before{content:"";position:absolute;left:-27px;top:7px;width:10px;height:10px;border-radius:50%;background:var(--cream);border:2px solid var(--navy)}
+.two-col{display:grid;gap:24px;grid-template-columns:1fr 1fr}
+
+/* ───────── Tables / lists ───────── */
+.list{background:var(--paper);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.list .item{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center;padding:13px 18px;border-top:1px solid var(--rule)}
+.list .item:first-child{border-top:0}
+.list .item .sub{font-size:12.5px;color:var(--ink-faint)}
+.amt{font-variant-numeric:tabular-nums;font-weight:600}
+.amt.neg{color:var(--navy)}
+.amt.pos{color:var(--ok)}
+.chip{display:inline-block;font-size:12px;padding:2px 9px;border-radius:999px;background:#EDE3CF;color:#4A4332}
+.chip.warn{background:var(--amber-bg);color:var(--amber)}
+.chip.ok{background:#DDEFE5;color:var(--ok)}
+
+/* ───────── Files ───────── */
+.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.search{
+  flex:1 1 240px;min-width:0;padding:10px 14px;border:1px solid var(--manila-edge);border-radius:8px;
+  background:var(--paper);font:inherit;color:var(--navy);
+}
+.search::placeholder{color:var(--ink-faint)}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{
+  border:1px solid var(--manila-edge);background:transparent;border-radius:999px;padding:6px 14px;cursor:pointer;font-size:13px;color:var(--ink);
+}
+.pill[aria-pressed="true"]{background:var(--navy);color:var(--cream);border-color:var(--navy)}
+.files-layout{display:grid;gap:20px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.doc-row{all:unset;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;width:100%;padding:13px 18px;border-top:1px solid var(--rule);cursor:pointer}
+.doc-row:first-child{border-top:0}
+.doc-row .sub{font-size:12.5px;color:var(--ink-faint)}
+.doc-row[aria-pressed="true"]{background:#F3EAD8}
+.doc-row:hover{background:#F7EFDF}
+.doc-row:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
+.preview{background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:20px;position:sticky;top:12px;align-self:start}
+.preview .page{background:#fff;border:1px solid var(--rule);border-radius:3px;height:180px;margin:12px 0 16px;padding:18px;display:grid;gap:9px;align-content:start}
+.preview .page i{height:7px;border-radius:4px;background:var(--rule)}
+.preview .page i:nth-child(1){width:55%;background:#D6CBB4;height:10px}
+.preview .page i:nth-child(3){width:85%}
+.preview .page i:nth-child(5){width:70%}
+button.btn{
+  border:1px solid var(--navy);background:var(--navy);color:var(--cream);padding:9px 16px;border-radius:8px;font-weight:500;cursor:pointer;font-size:14px;
+}
+button.btn.secondary{background:transparent;color:var(--navy)}
+button.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap}
+
+/* ───────── Deadlines ───────── */
+.dl{background:var(--paper);border:1px solid var(--rule);border-radius:6px;margin-bottom:12px}
+.dl summary{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;padding:16px 20px;cursor:pointer;list-style:none}
+.dl summary::-webkit-details-marker{display:none}
+.dl .when-box{width:58px;text-align:center;border:1.5px solid var(--navy);border-radius:6px;padding:4px 0;line-height:1.1}
+.dl .when-box b{display:block;font-family:var(--serif);font-size:22px;color:var(--navy)}
+.dl .when-box span{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft)}
+.dl .body{padding:0 20px 18px 94px;color:var(--ink-soft)}
+
+/* ───────── Cadence page ───────── */
+.cadence-head{display:flex;gap:16px;align-items:center;margin-bottom:6px}
+.cadence-head .cadence-badge{width:56px;height:56px}
+.thread{display:grid;gap:12px;background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:20px;min-height:220px;align-content:start}
+.bubble{max-width:78%;padding:10px 14px;border-radius:12px;font-size:14.5px}
+.bubble.cadence{background:#EAF1FA;color:var(--navy);border-bottom-left-radius:3px}
+.bubble.you{justify-self:end;background:var(--navy);color:var(--cream);border-bottom-right-radius:3px}
+.bubble time{display:block;font-size:11px;opacity:.65;margin-top:3px}
+.composer{display:flex;gap:10px;margin-top:12px}
+.composer input{flex:1;padding:11px 14px;border:1px solid var(--manila-edge);border-radius:8px;background:var(--paper);font:inherit}
+.composer input[disabled]{opacity:.6;cursor:not-allowed}
+.meter{display:grid;gap:4px;margin-bottom:12px}
+.meter .bar{height:6px;border-radius:3px;background:var(--rule);overflow:hidden}
+.meter .bar b{display:block;height:100%;background:var(--blue)}
+.meter .row{display:flex;justify-content:space-between;font-size:13px}
+
+/* ───────── Plans ───────── */
+.plans{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin-top:18px}
+.plan{background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:22px;display:flex;flex-direction:column;gap:10px}
+.plan.current{border:2px solid var(--navy)}
+.plan .price{font-family:var(--serif);font-weight:600;font-size:30px;color:var(--navy)}
+.plan .price small{font-family:var(--sans);font-size:13px;font-weight:400;color:var(--ink-soft)}
+.plan ul{list-style:none;display:grid;gap:7px;font-size:14px;margin-top:6px}
+.plan li::before{content:"✓";color:var(--ok);font-weight:700;margin-right:8px}
+.always{margin-top:28px;background:transparent;border:1px solid var(--manila-edge);border-radius:8px;padding:18px 22px}
+.always ul{display:flex;gap:8px 18px;flex-wrap:wrap;list-style:none;margin-top:8px;font-size:14px}
+.always li::before{content:"•";margin-right:8px;color:var(--ink-faint)}
+
+/* ───────── Empty states ───────── */
+.empty{padding:26px 24px;border:1px dashed var(--manila-edge);border-radius:6px;color:var(--ink-soft);display:grid;gap:6px}
+.empty b{font-family:var(--serif);font-size:18px;color:var(--navy);font-weight:600}
+
+/* ───────── Responsive ───────── */
+@media (max-width:820px){
+  .desk{padding:12px 10px 28px}
+  .sheet{padding:26px 20px 34px;min-height:480px}
+  h1{font-size:28px}
+  .two-col,.files-layout{grid-template-columns:1fr}
+  .preview{position:static}
+  .record .row{grid-template-columns:1fr;gap:2px}
+  .dl .body{padding-left:20px}
+  .masthead-right .who{display:none}
+  .folder-tab .label{font-size:15px;padding:0 4px}
+  .folders{padding-top:6px;height:calc(var(--tab-h) + 6px)}
+  .cabinet-grid{grid-template-columns:repeat(2,1fr);gap:28px 14px}
+  .folder-card .f-label{font-size:16px}
+  .bubble{max-width:92%}
+}

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="robots" content="noindex, nofollow"/>
+<title>FileFirm — Your filing cabinet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="app.css"/>
+</head>
+<body>
+
+<!-- PREVIEW ONLY: remove this bar (and preview.js usage in app.js) before launch. -->
+<div class="preview-bar" data-preview-only role="region" aria-label="Design preview controls">
+  <span class="preview-tag">Design preview</span>
+  <span class="preview-group" role="group" aria-label="Data">
+    <span class="preview-lbl">Data</span>
+    <button type="button" data-set="mode" data-value="demo">Demo</button>
+    <button type="button" data-set="mode" data-value="empty">New member</button>
+  </span>
+  <span class="preview-group" role="group" aria-label="Plan">
+    <span class="preview-lbl">Plan</span>
+    <button type="button" data-set="plan" data-value="free">Free</button>
+    <button type="button" data-set="plan" data-value="filefirm">FileFirm</button>
+    <button type="button" data-set="plan" data-value="pro">Pro</button>
+  </span>
+</div>
+
+<div class="desk">
+  <header class="masthead">
+    <a class="brand" href="#/home" aria-label="FileFirm — Home">
+      <span class="brand-mark" id="brandMark" aria-hidden="true"></span>
+      <span class="brand-name">FileFirm</span>
+    </a>
+    <div class="masthead-right">
+      <span class="who" id="whoBusiness"></span>
+      <a class="plan-link" id="planLink" href="#/plans"></a>
+    </div>
+  </header>
+
+  <div class="cabinet">
+    <nav class="folders" id="folders" aria-label="Folders"></nav>
+    <main class="sheet" id="sheet" tabindex="-1"></main>
+  </div>
+
+  <footer class="desk-foot">
+    <span>The customer runs the business. Cadence handles the details. FileFirm keeps everything together.</span>
+  </footer>
+</div>
+
+<script src="../brand.js"></script>
+<script src="config.js"></script>
+<script src="demo-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
