@@ -589,15 +589,49 @@ app.post("/sms", async (req, res) => {
 
   // STEP 8: EIN
   if (step === 8) {
+    // Sub-step: user already saw the EIN explanation, now answering the reminder question
+    if (user.data.einExplained) {
+      delete user.data.einExplained;
+
+      if (input === "3" || input.includes("have one") || input.includes("actually")) {
+        // They have an EIN — mark it and move to revenue
+        user.data.hasEIN = "1";
+        user.step = 9;
+        await saveUser(user);
+        return reply(res,
+          `Perfect — you're all set there.\n\nRoughly how much does ${user.data.businessName || "your business"} bring in per month on average?\n\n1️⃣ Under $2,000\n2️⃣ $2,000 – $5,000\n3️⃣ $5,000 – $10,000\n4️⃣ $10,000 – $25,000\n5️⃣ Over $25,000\n6️⃣ It varies`
+        );
+      }
+
+      // "1" = remind me, "2" = I'll do it now — either way, no EIN yet, move to revenue
+      user.data.hasEIN = "3"; // didn't have one yet
+      user.step = 9;
+      await saveUser(user);
+
+      const reminderNote = input === "1"
+        ? `Got it — I'll remind you to grab your EIN this week. It's free and takes about 5 minutes at IRS.gov.\n\n`
+        : `Nice — head to IRS.gov when you're ready, it only takes about 5 minutes.\n\n`;
+
+      return reply(res,
+        `${reminderNote}For now — roughly how much does ${user.data.businessName || "your business"} bring in per month?\n\n1️⃣ Under $2,000\n2️⃣ $2,000 – $5,000\n3️⃣ $5,000 – $10,000\n4️⃣ $10,000 – $25,000\n5️⃣ Over $25,000\n6️⃣ It varies`
+      );
+    }
+
+    // First time at step 8 — user is answering the EIN question (do you have one?)
     user.data.hasEIN = input;
-    user.step = 9;
-    await saveUser(user);
 
     if (input === "3" || input.includes("what")) {
+      // They want to know what an EIN is — explain and ask the reminder sub-question
+      // Stay at step 8 but flag that the next reply is for the sub-question
+      user.data.einExplained = true;
+      await saveUser(user);
       return reply(res,
         `Think of it as a Social Security number for your business — the IRS uses it to identify you. You need one to open a business bank account, file taxes, and hire anyone.\n\nGood news: it's free and takes about 5 minutes at IRS.gov.\n\nWant me to send you a reminder to grab that this week?\n\n1️⃣ Yes, remind me\n2️⃣ I'll do it right now\n3️⃣ Wait — I think I actually have one`
       );
     }
+
+    user.step = 9;
+    await saveUser(user);
 
     if (input === "2" || input.includes("no")) {
       return reply(res,
