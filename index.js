@@ -64,6 +64,8 @@ async function getUser(phone) {
 // ── Save user to Supabase ────────────────────────────────────────────────
 async function saveUser(user) {
   sessionCache[user.phone] = user;
+  // Track when each step was last saved so correction rollback knows if reply is recent
+  user.data.lastStepTime = Date.now();
   console.log(`[saveUser] phone=${user.phone} step=${user.step}`);
 
   const payload = {
@@ -318,6 +320,42 @@ app.post("/sms", async (req, res) => {
 
   const step = user.step;
   console.log(`[sms-step] from=${from} step=${step} businessName="${user.data.businessName||''}" state="${user.data.state||''}"`);
+
+  // ── Correction detection — roll back one step if user is correcting ──
+  // Catches: "wait actually 2", "no wait", "sorry I meant 3", "nvm 1", etc.
+  const correctionPhrases = [
+    "actually", "wait", "no wait", "sorry", "correction", "nvm", "nevermind",
+    "never mind", "oops", "my bad", "i meant", "i mean", "i meant to say",
+    "i made a mistake", "made a mistake", "that was wrong", "wrong answer",
+    "wrong number", "i messed up", "messed up", "i typed wrong", "typed wrong",
+    "disregard", "ignore that", "ignore my last", "scratch that", "take that back",
+    "strike that", "not that", "not what i meant", "that's not right",
+    "thats not right", "that wasn't right", "that wasnt right",
+    "hold on", "hold up", "wait no", "wait wait", "no no", "oh wait",
+    "oh no", "ugh", "whoops", "woops", "my mistake", "mistake",
+    "let me fix", "let me redo", "redo", "go back", "can i go back",
+    "can we go back", "back up", "back one", "previous", "change my answer",
+    "change that", "i want to change", "i'd like to change", "i need to change",
+    "switch that", "switch my answer", "update that", "edit that",
+  ];
+
+  const isCorrection = correctionPhrases.some(phrase => input.includes(phrase));
+
+  if (isCorrection && step > 1 && user.data.lastStepTime) {
+    const secondsSinceLast = (Date.now() - user.data.lastStepTime) / 1000;
+    // Allow rollback if correction comes within 5 minutes
+    if (secondsSinceLast < 300) {
+      const prevStep = step - 1;
+      console.log(`[correction] rolling back from step ${step} to step ${prevStep}`);
+      user.step = prevStep;
+      // Clear einExplained flag if rolling back past step 8
+      if (prevStep <= 8) delete user.data.einExplained;
+      await saveUser(user);
+      return reply(res,
+        `No worries — let's back up. What did you mean to say?`
+      );
+    }
+  }
 
   // ── Photo received — file it ─────────────────────────────────────────
   if (hasPhoto) {
