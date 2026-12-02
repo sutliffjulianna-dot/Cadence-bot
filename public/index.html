@@ -651,11 +651,20 @@ async function handleSubmit(){
   btn.disabled=true;
   btn.textContent='Setting up your account…';
 
+  // Referral link: getfilefirm.com/?ref=CODE — remembered for this visit so it survives scrolling/reloads.
+  function getRef(){
+    try{
+      var q=new URLSearchParams(location.search).get('ref');
+      if(q){sessionStorage.setItem('ff_ref',q.slice(0,40));}
+      return sessionStorage.getItem('ff_ref')||'';
+    }catch(e){return '';}
+  }
+
   try {
     await fetch('/signup',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({firstName:fn,phone:ph,state:st,entityType:et,smsConsent:consent})
+      body:JSON.stringify({firstName:fn,phone:ph,state:st,entityType:et,smsConsent:consent,ref:getRef()})
     });
   } catch(e){}
 

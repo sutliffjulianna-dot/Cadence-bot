@@ -4,16 +4,28 @@ const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const app = express();
 
+// ── Back Office (private admin area) ─────────────────────────────────────
+// Mounted BEFORE the global body parsers: the Stripe webhook needs the raw body and the
+// importer needs a larger JSON limit. Wrapped so a Back Office problem can never stop the SMS bot.
+try {
+  const { mountBackOffice, optionsFromEnv } = require("./backoffice");
+  mountBackOffice(app, optionsFromEnv());
+} catch (err) {
+  console.error("[backoffice] failed to start (SMS bot is unaffected):", err.message);
+}
+
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
 
 // ── Supabase client ──────────────────────────────────────────────────────
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.SUPABASE_Url || process.env.supabase_url;
-const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_anon_key || process.env.supabase_anon_key;
+// SUPABASE_SERVICE_ROLE_KEY is server-only (never put it in a web page). Once the database lockdown
+// (supabase/manual/02_lockdown.sql) is applied the anon key can no longer read members, so the bot needs this.
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_anon_key || process.env.supabase_anon_key;
 
 console.log("ENV CHECK — SUPABASE_URL:", SUPABASE_URL ? "✓ found" : "✗ MISSING");
-console.log("ENV CHECK — SUPABASE_ANON_KEY:", SUPABASE_KEY ? "✓ found" : "✗ MISSING");
+console.log("ENV CHECK — Supabase key:", SUPABASE_KEY ? (process.env.SUPABASE_SERVICE_ROLE_KEY ? "✓ service role" : "✓ anon (switch to SUPABASE_SERVICE_ROLE_KEY before database lockdown)") : "✗ MISSING");
 console.log("ENV CHECK — TWILIO_ACCOUNT_SID:", process.env.TWILIO_ACCOUNT_SID ? "✓ found" : "✗ MISSING");
 console.log("ENV CHECK — All Railway env keys:", Object.keys(process.env).filter(k => !k.startsWith("npm")).join(", "));
 
@@ -210,7 +222,9 @@ function getStateReport(state) {
 // ════════════════════════════════════════════════════════════════════════
 app.post("/signup", async (req, res) => {
   try {
-    const { firstName, phone, email, state, entityType, smsConsent } = req.body;
+    const { firstName, phone, email, state, entityType, smsConsent, ref } = req.body;
+    // Referral code from getfilefirm.com/?ref=CODE. Stored as-is; the database matches it to an inviter.
+    const refCode = typeof ref === "string" && /^[A-Za-z0-9_-]{3,40}$/.test(ref.trim()) ? ref.trim() : null;
 
     if (!firstName || !phone || !state) {
       return res.status(400).json({ error: "Missing required fields" });
@@ -237,7 +251,7 @@ app.post("/signup", async (req, res) => {
     }
 
     // Create new member in Supabase
-    await supabase.from("members").insert({
+    const newMember = {
       phone: e164,
       first_name: firstName,
       email: email || null,
@@ -249,7 +263,17 @@ app.post("/signup", async (req, res) => {
       signup_source: "web",
       created_at: new Date().toISOString(),
       last_active: new Date().toISOString(),
-    });
+    };
+    // Only sent when a referral code is present, so ordinary signups are unchanged. If the Back Office
+    // migration has not been applied yet, retry without it: a signup must never be lost over a referral.
+    if (refCode) newMember.signup_ref_code = refCode;
+    let { error: insertErr } = await supabase.from("members").insert(newMember);
+    if (insertErr && refCode) {
+      console.error("[signup] insert with referral code failed, retrying without it:", insertErr.message);
+      delete newMember.signup_ref_code;
+      ({ error: insertErr } = await supabase.from("members").insert(newMember));
+    }
+    if (insertErr) console.error("[signup] insert failed:", insertErr.message);
 
     // Update session cache
     sessionCache[e164] = {
@@ -277,22 +301,12 @@ app.post("/signup", async (req, res) => {
 });
 
 // ════════════════════════════════════════════════════════════════════════
-// ADMIN ENDPOINT — your private view of all members
+// RETIRED: the old token-in-URL admin endpoint. It compared ?token= to ADMIN_TOKEN, so if that
+// variable was ever unset a request with no token matched (undefined !== undefined is false) and
+// returned every member. Members now live behind the signed-in Back Office at /backoffice/.
 // ════════════════════════════════════════════════════════════════════════
-app.get("/admin/members", async (req, res) => {
-  // Simple token check — set ADMIN_TOKEN in Railway variables
-  const token = req.query.token;
-  if (token !== process.env.ADMIN_TOKEN) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-
-  const { data, error } = await supabase
-    .from("members")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) return res.status(500).json({ error: error.message });
-  return res.json({ count: data.length, members: data });
+app.get("/admin/members", (req, res) => {
+  res.status(410).json({ error: "Moved. Sign in at /backoffice/." });
 });
 
 // ════════════════════════════════════════════════════════════════════════

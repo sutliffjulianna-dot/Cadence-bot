@@ -1,0 +1,447 @@
+// FileFirm Back Office — private, admin-only.
+//
+// Access is enforced twice:
+//   1. Server: every /api/admin request must carry a valid Supabase access token.
+//   2. Database: each request's queries run as the `authenticated` role with that user's id, so
+//      row-level security (public.is_admin()) decides what is visible even if this code had a bug.
+//
+// Nothing here is active until SUPABASE_DB_URL (and the Supabase URL/anon key) are set.
+
+const express = require("express");
+const path = require("path");
+const { normalizeAll, normalizePhone, toISODate } = require("./importer");
+const { handleVerifiedEvent, syncPlans } = require("./stripe");
+
+const STATUSES = ["unknown", "not_started", "in_progress", "registered", "needs_follow_up"];
+const FOLLOWUP_STATUSES = ["open", "waiting", "done", "dismissed"];
+const REWARD_STATUSES = ["pending", "qualified", "granted", "declined"];
+const MEMBER_FIELDS = {
+  first_name: "text", email: "text", business_name: "text", state: "text", entity_type: "text",
+  business_start_date: "date", registration_status: "status", next_due_date: "date", admin_notes: "text",
+};
+const MEMBER_COLS = `
+  m.phone, m.first_name, m.email, m.created_at, (now()::date - m.created_at::date) as membership_days,
+  m.business_name, m.state, m.entity_type,
+  to_char(m.business_start_date,'YYYY-MM-DD') as business_start_date,
+  m.registration_status, to_char(m.next_due_date,'YYYY-MM-DD') as next_due_date, m.last_verified_at,
+  m.plan, m.subscription_status, m.price_id, m.current_period_end, m.cancel_at_period_end,
+  m.stripe_customer_id, m.referral_code, m.admin_notes, m.signup_source`;
+
+class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+const bad = (m) => new HttpError(400, m);
+
+function createBackOffice(opts) {
+  const { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret } = opts;
+  const router = express.Router();
+  const configured = !!(pool && verifyToken);
+
+  router.use((req, res, next) => {
+    res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" });
+    next();
+  });
+
+  /* ───────── database access as the signed-in user ───────── */
+  async function withUser(user, fn) {
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local role authenticated");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: user.id, role: "authenticated", email: user.email })]);
+      if (!(await c.query("select public.is_admin() as a")).rows[0].a) throw new HttpError(403, "This account is not a Back Office admin.");
+      const out = await fn(c);
+      await c.query("commit");
+      return out;
+    } catch (e) { try { await c.query("rollback"); } catch (_) {} throw e; }
+    finally { c.release(); }
+  }
+  // Webhook / system work: no user, runs as the connection's own role.
+  async function withSystem(fn) {
+    const c = await pool.connect();
+    try { await c.query("begin"); const out = await fn(c); await c.query("commit"); return out; }
+    catch (e) { try { await c.query("rollback"); } catch (_) {} throw e; }
+    finally { c.release(); }
+  }
+  const audit = (c, user, action, target, detail) =>
+    c.query("insert into admin_audit (admin_user, action, target, detail) values ($1,$2,$3,$4)", [user.id, action, target, detail ? JSON.stringify(detail) : null]);
+
+  /* ───────── request plumbing ───────── */
+  const wrap = (fn) => async (req, res) => {
+    try {
+      if (!configured) return res.status(503).json({ error: "Back Office is not configured yet. Set SUPABASE_DB_URL, SUPABASE_URL and SUPABASE_ANON_KEY." });
+      await fn(req, res);
+    } catch (e) {
+      const m = /^(\d{5})$/.test(e.code || "") ? e : null;
+      if (e instanceof HttpError) return res.status(e.status).json({ error: e.message });
+      if (m && e.code === "23505") return res.status(409).json({ error: "That record already exists." });
+      if (m && (e.code === "23514" || e.code === "23503" || e.code === "22P02" || e.code === "22007")) return res.status(400).json({ error: "Invalid value: " + (e.detail || e.message) });
+      if (m && e.code === "42501") return res.status(403).json({ error: "Not allowed." });
+      console.error("[backoffice]", req.method, req.path, e.message);
+      res.status(500).json({ error: "Server error" });
+    }
+  };
+  // Authenticated + admin: handler receives (req, res, c, user) inside one DB transaction.
+  const admin = (fn) => wrap(async (req, res) => {
+    const m = /^Bearer (.+)$/.exec(req.headers.authorization || "");
+    if (!m) throw new HttpError(401, "Sign in required.");
+    const user = await verifyToken(m[1]);
+    if (!user) throw new HttpError(401, "Your session expired. Sign in again.");
+    const out = await withUser(user, (c) => fn(req, res, c, user));
+    if (!res.headersSent) res.json(out === undefined ? { ok: true } : out);
+  });
+
+  const asDate = (v, name) => {
+    if (v === null || v === undefined || v === "") return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v).trim())) throw bad(name + " must be a date like 2026-12-31");
+    const d = toISODate(v); if (!d) throw bad(name + " is not a real date"); return d;
+  };
+  const phoneOr400 = (v, name) => { const p = normalizePhone(v); if (!p) throw bad(name + " must be a 10-digit US phone number"); return p; };
+  const textOrNull = (v) => (v === null || v === undefined || String(v).trim() === "" ? null : String(v).trim());
+
+  /* ───────── auth (proxied so the browser only ever talks to this server) ───────── */
+  const attempts = new Map();
+  function throttle(req) {
+    const k = req.ip, now = Date.now(); const a = (attempts.get(k) || []).filter((t) => now - t < 60000);
+    if (a.length >= 8) throw new HttpError(429, "Too many attempts. Wait a minute and try again.");
+    a.push(now); attempts.set(k, a);
+  }
+  async function sessionFor(tokens) {
+    const user = await verifyToken(tokens.access_token);
+    if (!user) throw new HttpError(401, "Sign-in failed.");
+    await withUser(user, async () => {});                               // 403 if not an admin; tokens are never returned
+    return { access_token: tokens.access_token, refresh_token: tokens.refresh_token, expires_in: tokens.expires_in, email: user.email };
+  }
+  router.post("/api/admin/login", express.json(), wrap(async (req, res) => {
+    throttle(req);
+    const { email, password } = req.body || {};
+    if (!email || !password) throw bad("Email and password are required.");
+    const tokens = await login(String(email), String(password));
+    if (!tokens) throw new HttpError(401, "Email or password is incorrect.");
+    res.json(await sessionFor(tokens));
+  }));
+  router.post("/api/admin/refresh", express.json(), wrap(async (req, res) => {
+    throttle(req);
+    const tokens = await refresh(String((req.body || {}).refresh_token || ""));
+    if (!tokens) throw new HttpError(401, "Session expired. Sign in again.");
+    res.json(await sessionFor(tokens));
+  }));
+
+  const json = express.json({ limit: "8mb" });
+  const api = (method, p, fn) => router[method]("/api/admin" + p, json, admin(fn));
+
+  api("get", "/me", async (req, res, c, user) => ({
+    email: user.email, admin: true,
+    stripeConfigured: !!stripe && !!stripeWebhookSecret,
+  }));
+
+  /* ───────── members ───────── */
+  api("get", "/members", async (req, res, c) => {
+    const q = textOrNull(req.query.q), status = textOrNull(req.query.status), plan = textOrNull(req.query.plan);
+    if (status && !STATUSES.includes(status)) throw bad("Unknown registration status");
+    const lim = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
+    const r = await c.query(`
+      select ${MEMBER_COLS},
+        (select count(*) from referrals r where r.inviter_phone = m.phone)::int as invited_count,
+        (select r.inviter_phone from referrals r where r.invitee_phone = m.phone) as invited_by
+      from members m
+      where ($1::text is null or m.phone ilike $1 or m.first_name ilike $1 or m.email ilike $1 or m.business_name ilike $1)
+        and ($2::text is null or m.registration_status = $2)
+        and ($3::text is null or m.plan = $3)
+      order by m.created_at desc nulls last limit $4`,
+      [q ? `%${q}%` : null, status, plan, lim]);
+    const total = (await c.query("select count(*)::int n from members")).rows[0].n;
+    return { total, members: r.rows };
+  });
+
+  api("get", "/members/:phone", async (req, res, c) => {
+    const phone = phoneOr400(req.params.phone, "phone");
+    const m = (await c.query(`select ${MEMBER_COLS} from members m where m.phone = $1`, [phone])).rows[0];
+    if (!m) throw new HttpError(404, "No such member.");
+    const invitees = (await c.query(`
+      select r.id as referral_id, r.invitee_phone, r.source, r.note, r.created_at, i.first_name, i.email, i.plan, i.subscription_status,
+             coalesce(json_agg(json_build_object('id', w.id, 'status', w.status, 'reward_type', w.reward_type, 'amount_cents', w.amount_cents, 'note', w.note)
+                      order by w.created_at) filter (where w.id is not null), '[]') as rewards
+        from referrals r join members i on i.phone = r.invitee_phone
+        left join referral_rewards w on w.referral_id = r.id
+       where r.inviter_phone = $1 group by r.id, i.first_name, i.email, i.plan, i.subscription_status order by r.created_at desc`, [phone])).rows;
+    const invitedBy = (await c.query(`select r.id as referral_id, r.inviter_phone, r.source, r.note, p.first_name from referrals r join members p on p.phone = r.inviter_phone where r.invitee_phone = $1`, [phone])).rows[0] || null;
+    const followups = (await c.query(`select id, kind, status, to_char(due_date,'YYYY-MM-DD') as due_date, note, created_at, completed_at from registration_followups where member_phone = $1 order by (status in ('done','dismissed')), due_date nulls last, created_at desc`, [phone])).rows;
+    const documents = (await c.query("select count(*)::int n from documents where member_phone = $1", [phone])).rows[0].n;
+    return { member: m, invitees, invitedBy, followups, documents };
+  });
+
+  api("patch", "/members/:phone", async (req, res, c, user) => {
+    const phone = phoneOr400(req.params.phone, "phone");
+    const body = req.body || {}, sets = [], vals = [phone];
+    for (const [field, kind] of Object.entries(MEMBER_FIELDS)) {
+      if (!(field in body)) continue;
+      let v = body[field];
+      if (kind === "date") v = asDate(v, field);
+      else if (kind === "status") { if (!STATUSES.includes(v)) throw bad("Unknown registration status"); }
+      else v = textOrNull(v);
+      vals.push(v); sets.push(`${field} = $${vals.length}`);
+    }
+    if (body.verify === true) sets.push("last_verified_at = now()");
+    if (!sets.length) throw bad("Nothing to update.");
+    const r = await c.query(`update members set ${sets.join(", ")} where phone = $1 returning phone`, vals);
+    if (!r.rows.length) throw new HttpError(404, "No such member.");
+    await audit(c, user, "member.update", phone, { fields: Object.keys(body) });
+    return { ok: true };
+  });
+
+  api("patch", "/members/:phone/stripe", async (req, res, c, user) => {     // manual link when auto-matching could not
+    const phone = phoneOr400(req.params.phone, "phone");
+    const id = textOrNull((req.body || {}).stripe_customer_id);
+    if (id && !/^cus_[A-Za-z0-9]+$/.test(id)) throw bad("That does not look like a Stripe customer id (cus_...).");
+    const r = await c.query("update members set stripe_customer_id = $2 where phone = $1 returning phone", [phone, id]);
+    if (!r.rows.length) throw new HttpError(404, "No such member.");
+    await audit(c, user, "member.stripe_link", phone, { stripe_customer_id: id });
+    return { ok: true };
+  });
+
+  /* ───────── registration follow-ups ───────── */
+  api("get", "/followups", async (req, res, c) => {
+    const status = textOrNull(req.query.status);
+    const r = await c.query(`
+      select f.id, f.member_phone, m.first_name, m.business_name, f.kind, f.status, to_char(f.due_date,'YYYY-MM-DD') as due_date, f.note, f.created_at
+        from registration_followups f join members m on m.phone = f.member_phone
+       where ($1::text is null or f.status = $1)
+       order by (f.status in ('done','dismissed')), f.due_date nulls last, f.created_at desc limit 500`, [status]);
+    return { followups: r.rows };
+  });
+  api("post", "/members/:phone/followups", async (req, res, c, user) => {
+    const phone = phoneOr400(req.params.phone, "phone"); const b = req.body || {};
+    const kind = b.kind || "registration";
+    const r = await c.query(
+      "insert into registration_followups (member_phone, kind, due_date, note, created_by) values ($1,$2,$3,$4,$5) returning id",
+      [phone, kind, asDate(b.due_date, "due_date"), textOrNull(b.note), user.id]);
+    await audit(c, user, "followup.create", phone, { id: r.rows[0].id });
+    return { id: r.rows[0].id };
+  });
+  api("patch", "/followups/:id", async (req, res, c, user) => {
+    const b = req.body || {}, sets = ["updated_at = now()"], vals = [req.params.id];
+    if ("status" in b) {
+      if (!FOLLOWUP_STATUSES.includes(b.status)) throw bad("Unknown follow-up status");
+      vals.push(b.status); sets.push(`status = $${vals.length}`);
+      sets.push(["done", "dismissed"].includes(b.status) ? "completed_at = now()" : "completed_at = null");
+    }
+    if ("due_date" in b) { vals.push(asDate(b.due_date, "due_date")); sets.push(`due_date = $${vals.length}`); }
+    if ("note" in b) { vals.push(textOrNull(b.note)); sets.push(`note = $${vals.length}`); }
+    const r = await c.query(`update registration_followups set ${sets.join(", ")} where id = $1 returning id`, vals);
+    if (!r.rows.length) throw new HttpError(404, "No such follow-up.");
+    await audit(c, user, "followup.update", req.params.id, b);
+    return { ok: true };
+  });
+
+  /* ───────── referrals & rewards (a signup is NOT a reward) ───────── */
+  api("get", "/referrals", async (req, res, c) => {
+    const r = await c.query(`
+      select r.id, r.inviter_phone, a.first_name as inviter_name, r.invitee_phone, b.first_name as invitee_name,
+             b.plan as invitee_plan, b.subscription_status as invitee_subscription, r.source, r.note, r.created_at,
+             coalesce(json_agg(json_build_object('id', w.id, 'status', w.status, 'reward_type', w.reward_type, 'amount_cents', w.amount_cents, 'note', w.note)
+                      order by w.created_at) filter (where w.id is not null), '[]') as rewards
+        from referrals r join members a on a.phone = r.inviter_phone join members b on b.phone = r.invitee_phone
+        left join referral_rewards w on w.referral_id = r.id
+       group by r.id, a.first_name, b.first_name, b.plan, b.subscription_status order by r.created_at desc limit 1000`);
+    return { referrals: r.rows };
+  });
+  api("post", "/referrals", async (req, res, c, user) => {                 // offline recommendation
+    const b = req.body || {};
+    const inviter = phoneOr400(b.inviter_phone, "inviter_phone"), invitee = phoneOr400(b.invitee_phone, "invitee_phone");
+    if (inviter === invitee) throw bad("A member cannot refer themselves.");
+    for (const [label, p] of [["inviter", inviter], ["invitee", invitee]]) {
+      if (!(await c.query("select 1 from members where phone = $1", [p])).rows.length) throw new HttpError(404, `The ${label} (${p}) is not a member yet.`);
+    }
+    const existing = (await c.query("select id, inviter_phone from referrals where invitee_phone = $1", [invitee])).rows[0];
+    if (existing && !b.replace) throw new HttpError(409, `${invitee} was already referred by ${existing.inviter_phone}. Send replace:true to reassign.`);
+    let id;
+    if (existing) { await c.query("update referrals set inviter_phone = $2, source = 'manual', note = $3, created_by = $4 where id = $1", [existing.id, inviter, textOrNull(b.note), user.id]); id = existing.id; }
+    else id = (await c.query("insert into referrals (inviter_phone, invitee_phone, source, note, created_by) values ($1,$2,'manual',$3,$4) returning id", [inviter, invitee, textOrNull(b.note), user.id])).rows[0].id;
+    await audit(c, user, existing ? "referral.reassign" : "referral.create", id, { inviter, invitee });
+    return { id };
+  });
+  api("delete", "/referrals/:id", async (req, res, c, user) => {
+    const r = await c.query("delete from referrals where id = $1 returning inviter_phone, invitee_phone", [req.params.id]);
+    if (!r.rows.length) throw new HttpError(404, "No such referral.");
+    await audit(c, user, "referral.delete", req.params.id, r.rows[0]);
+    return { ok: true };
+  });
+  api("post", "/referrals/:id/rewards", async (req, res, c, user) => {
+    const b = req.body || {};
+    if (!REWARD_STATUSES.includes(b.status || "pending")) throw bad("Unknown reward status");
+    const cents = b.amount_cents === undefined || b.amount_cents === null || b.amount_cents === "" ? null : parseInt(b.amount_cents, 10);
+    if (cents !== null && (!Number.isInteger(cents) || cents < 0)) throw bad("amount_cents must be a whole number, 0 or more");
+    if (!(await c.query("select 1 from referrals where id = $1", [req.params.id])).rows.length) throw new HttpError(404, "No such referral.");
+    const r = await c.query(
+      "insert into referral_rewards (referral_id, status, reward_type, amount_cents, note, decided_by, decided_at) values ($1,$2,$3,$4,$5,$6, now()) returning id",
+      [req.params.id, b.status || "pending", textOrNull(b.reward_type), cents, textOrNull(b.note), user.id]);
+    await audit(c, user, "reward.create", r.rows[0].id, b);
+    return { id: r.rows[0].id };
+  });
+  api("patch", "/rewards/:id", async (req, res, c, user) => {
+    const b = req.body || {}, sets = ["decided_by = $2", "decided_at = now()"], vals = [req.params.id, user.id];
+    if ("status" in b) { if (!REWARD_STATUSES.includes(b.status)) throw bad("Unknown reward status"); vals.push(b.status); sets.push(`status = $${vals.length}`); }
+    if ("reward_type" in b) { vals.push(textOrNull(b.reward_type)); sets.push(`reward_type = $${vals.length}`); }
+    if ("note" in b) { vals.push(textOrNull(b.note)); sets.push(`note = $${vals.length}`); }
+    if ("amount_cents" in b) {
+      const n = b.amount_cents === null || b.amount_cents === "" ? null : parseInt(b.amount_cents, 10);
+      if (n !== null && (!Number.isInteger(n) || n < 0)) throw bad("amount_cents must be a whole number, 0 or more");
+      vals.push(n); sets.push(`amount_cents = $${vals.length}`);
+    }
+    const r = await c.query(`update referral_rewards set ${sets.join(", ")} where id = $1 returning id`, vals);
+    if (!r.rows.length) throw new HttpError(404, "No such reward.");
+    await audit(c, user, "reward.update", req.params.id, b);
+    return { ok: true };
+  });
+
+  /* ───────── billing (read-only view of what Stripe told us) ───────── */
+  api("get", "/billing", async (req, res, c) => {
+    const plans = (await c.query("select price_id, nickname, plan_key, interval, amount_cents, currency, active, synced_at from stripe_plans order by active desc, amount_cents nulls last")).rows;
+    const byPlan = (await c.query("select coalesce(plan,'free') as plan, coalesce(subscription_status,'none') as subscription_status, count(*)::int as n from members group by 1,2 order by 1,2")).rows;
+    const events = (await c.query("select event_id, type, status, member_phone, detail, received_at from stripe_events where status in ('unmatched','error') order by received_at desc limit 25")).rows;
+    const recent = (await c.query("select count(*)::int n from stripe_events")).rows[0].n;
+    return { stripeConfigured: !!stripe && !!stripeWebhookSecret, plans, byPlan, problemEvents: events, eventsReceived: recent };
+  });
+  api("post", "/billing/sync-plans", async (req, res, c, user) => {
+    if (!stripe) throw new HttpError(503, "STRIPE_SECRET_KEY is not set on the server yet.");
+    const n = await syncPlans(c, stripe);
+    await audit(c, user, "stripe.sync_plans", null, { prices: n });
+    return { synced: n };
+  });
+  api("patch", "/billing/plans/:priceId", async (req, res, c, user) => {
+    const key = (req.body || {}).plan_key;
+    if (key !== null && !["free", "filefirm", "pro"].includes(key)) throw bad("plan_key must be free, filefirm, pro or null");
+    const r = await c.query("update stripe_plans set plan_key = $2 where price_id = $1 returning price_id", [req.params.priceId, key]);
+    if (!r.rows.length) throw new HttpError(404, "No such price. Sync plans from Stripe first.");
+    await audit(c, user, "stripe.map_plan", req.params.priceId, { plan_key: key });
+    return { ok: true };
+  });
+
+  /* ───────── import the entries saved in the old browser-based Back Office ───────── */
+  async function planImport(c, payload) {
+    const { rows, skipped, duplicates, found } = normalizeAll(payload);
+    const existing = new Map();
+    if (rows.length) for (const r of (await c.query(`select phone, first_name, email, business_name, to_char(business_start_date,'YYYY-MM-DD') as business_start_date,
+        registration_status, to_char(next_due_date,'YYYY-MM-DD') as next_due_date, last_verified_at, admin_notes from members where phone = any($1::text[])`, [rows.map((r) => r.phone)])).rows) existing.set(r.phone, r);
+    const haveFollowup = new Set();
+    if (rows.length) for (const f of (await c.query("select member_phone, note from registration_followups where member_phone = any($1::text[])", [rows.map((r) => r.phone)])).rows) haveFollowup.add(f.member_phone + "|" + f.note);
+    const creates = [], updates = [], unchanged = [], conflicts = [];
+    for (const r of rows) {
+      const e = existing.get(r.phone);
+      if (!e) { creates.push(r); continue; }
+      const fill = {};
+      // Only EMPTY fields are filled. Anything already set is kept and any difference is reported.
+      const tryFill = (field, val, current, empty) => { if (val == null) return; if (empty(current)) fill[field] = val; else if (String(current) !== String(val)) conflicts.push({ phone: r.phone, field, kept: String(current), imported: String(val) }); };
+      const blank = (v) => v === null || v === undefined || v === "";
+      tryFill("first_name", r.first_name, e.first_name, blank);
+      tryFill("email", r.email, e.email, blank);
+      tryFill("business_name", r.business_name, e.business_name, blank);
+      tryFill("business_start_date", r.business_start_date, e.business_start_date, blank);
+      tryFill("next_due_date", r.next_due_date, e.next_due_date, blank);
+      tryFill("last_verified_at", r.last_verified, e.last_verified_at, blank);
+      tryFill("registration_status", r.registration_status, e.registration_status, (v) => v === "unknown" || blank(v));
+      // joined date is deliberately never applied to an existing member: their real signup date stays.
+      if (r.note && !(e.admin_notes || "").includes(r.note)) fill.note = r.note;
+      if (r.follow_up && !haveFollowup.has(r.phone + "|" + r.follow_up)) fill.follow_up = r.follow_up;   // re-imports never duplicate
+      if (Object.keys(fill).length) updates.push({ phone: r.phone, fill }); else unchanged.push(r.phone);
+    }
+    return { found, duplicates, skipped, creates, updates, unchanged, conflicts };
+  }
+  const summarize = (p) => ({ recordsFound: p.found, duplicatesInFile: p.duplicates, willCreate: p.creates.length, willUpdate: p.updates.length, unchanged: p.unchanged.length, skipped: p.skipped.length, conflicts: p.conflicts.length });
+
+  api("post", "/import/preview", async (req, res, c) => {
+    const p = await planImport(c, (req.body || {}).payload);
+    return { summary: summarize(p), creates: p.creates.slice(0, 50), updates: p.updates.slice(0, 50), skipped: p.skipped.slice(0, 50), conflicts: p.conflicts.slice(0, 100) };
+  });
+  api("post", "/import/commit", async (req, res, c, user) => {
+    const { payload, filename } = req.body || {};
+    if (payload === undefined) throw bad("Nothing to import.");
+    const p = await planImport(c, payload);
+    // Keep the untouched original first, so nothing is ever lost even if mapping missed something.
+    const batch = (await c.query("insert into backoffice_imports (filename, summary, raw, created_by) values ($1,$2,$3,$4) returning id",
+      [textOrNull(filename), JSON.stringify(summarize(p)), JSON.stringify(payload), user.id])).rows[0].id;
+    for (const r of p.creates) {
+      await c.query(`insert into members (phone, first_name, email, business_name, business_start_date, registration_status, next_due_date, last_verified_at, admin_notes, signup_source, created_at, onboarding_step, plan)
+                     values ($1,$2,$3,$4,$5,coalesce($6,'unknown'),$7,$8,$9,'import',coalesce($10::timestamptz, now()),0,'free')`,
+        [r.phone, r.first_name, r.email, r.business_name, r.business_start_date, r.registration_status, r.next_due_date, r.last_verified, r.note ? `[Imported] ${r.note}` : null, r.joined]);
+      if (r.follow_up) await c.query("insert into registration_followups (member_phone, note, created_by) values ($1,$2,$3)", [r.phone, r.follow_up, user.id]);
+    }
+    for (const u of p.updates) {
+      const f = u.fill, sets = [], vals = [u.phone];
+      for (const k of ["first_name", "email", "business_name", "business_start_date", "next_due_date", "registration_status"]) if (k in f) { vals.push(f[k]); sets.push(`${k} = $${vals.length}`); }
+      if ("last_verified_at" in f) { vals.push(f.last_verified_at); sets.push(`last_verified_at = $${vals.length}::date`); }
+      if (f.note) { vals.push(`[Imported] ${f.note}`); sets.push(`admin_notes = case when coalesce(admin_notes,'') = '' then $${vals.length} else admin_notes || E'\\n' || $${vals.length} end`); }
+      if (sets.length) await c.query(`update members set ${sets.join(", ")} where phone = $1`, vals);
+      if (f.follow_up) await c.query("insert into registration_followups (member_phone, note, created_by) values ($1,$2,$3)", [u.phone, f.follow_up, user.id]);
+    }
+    await audit(c, user, "import.commit", batch, summarize(p));
+    return { importId: batch, summary: summarize(p), skipped: p.skipped, conflicts: p.conflicts };
+  });
+
+  /* ───────── launch checklist & audit trail ───────── */
+  api("get", "/launch", async (req, res, c) => ({ items: (await c.query("select id, title, status, notes, sort from launch_items order by sort, title")).rows }));
+  api("patch", "/launch/:id", async (req, res, c, user) => {
+    const b = req.body || {}, sets = ["updated_at = now()"], vals = [req.params.id];
+    if ("status" in b) { if (!["todo", "in_progress", "blocked", "done"].includes(b.status)) throw bad("Unknown status"); vals.push(b.status); sets.push(`status = $${vals.length}`); }
+    if ("notes" in b) { vals.push(textOrNull(b.notes)); sets.push(`notes = $${vals.length}`); }
+    const r = await c.query(`update launch_items set ${sets.join(", ")} where id = $1 returning id`, vals);
+    if (!r.rows.length) throw new HttpError(404, "No such item.");
+    await audit(c, user, "launch.update", req.params.id, b);
+    return { ok: true };
+  });
+  api("get", "/audit", async (req, res, c) => ({ entries: (await c.query("select id, at, action, target, detail from admin_audit order by id desc limit 100")).rows }));
+
+  /* ───────── Stripe webhook: raw body + signature check, no admin token (Stripe can't send one) ───────── */
+  router.post("/webhooks/stripe", express.raw({ type: "application/json", limit: "1mb" }), wrap(async (req, res) => {
+    if (!stripe || !stripeWebhookSecret) return res.status(503).json({ error: "Stripe webhook is not configured." });
+    let event;
+    try { event = stripe.webhooks.constructEvent(req.body, req.headers["stripe-signature"], stripeWebhookSecret); }
+    catch (_) { return res.status(400).json({ error: "Invalid signature." }); }
+    const result = await withSystem((c) => handleVerifiedEvent(c, event, { stripe }));
+    res.json({ received: true, duplicate: !!result.duplicate });
+  }));
+
+  return router;
+}
+
+// Mounts the API and the static UI. Called from index.js BEFORE the global body parsers,
+// because the webhook needs the raw body and the importer needs a larger JSON limit.
+function mountBackOffice(app, opts) {
+  app.use(createBackOffice(opts));
+  const ui = path.join(__dirname, "public");
+  app.use("/backoffice", (req, res, next) => {
+    res.set({ "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" });
+    next();
+  }, express.static(ui));
+}
+
+// Production wiring from environment variables. Returns null-ish options (→ 503s) when not configured.
+function optionsFromEnv(env = process.env) {
+  const url = env.SUPABASE_URL, anon = env.SUPABASE_ANON_KEY, dbUrl = env.SUPABASE_DB_URL;
+  let pool = null, verifyToken = null, login = null, refresh = null;
+  if (url && anon && dbUrl) {
+    const { Pool } = require("pg");
+    pool = new Pool({ connectionString: dbUrl, ssl: { rejectUnauthorized: false }, max: 5 });
+    pool.on("error", (e) => console.error("[backoffice] pool error:", e.message));
+    const cache = new Map();
+    verifyToken = async (token) => {
+      const hit = cache.get(token); if (hit && hit.exp > Date.now()) return hit.user;
+      const r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: `Bearer ${token}` } });
+      if (!r.ok) return null;
+      const u = await r.json(); const user = u && u.id ? { id: u.id, email: u.email } : null;
+      if (user) { cache.set(token, { user, exp: Date.now() + 30000 }); if (cache.size > 200) cache.clear(); }
+      return user;
+    };
+    const grant = async (qs, body) => {
+      const r = await fetch(`${url}/auth/v1/token?grant_type=${qs}`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return r.ok ? r.json() : null;
+    };
+    login = (email, password) => grant("password", { email, password });
+    refresh = (refresh_token) => grant("refresh_token", { refresh_token });
+  }
+  let stripe = null;
+  if (env.STRIPE_SECRET_KEY || env.STRIPE_WEBHOOK_SECRET) stripe = require("stripe")(env.STRIPE_SECRET_KEY || "sk_not_set");
+  return { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null };
+}
+
+module.exports = { createBackOffice, mountBackOffice, optionsFromEnv };
