@@ -727,29 +727,33 @@ app.post("/sms", async (req, res) => {
     // Send wrap-up summary
     const summaryMsg = `We're all set, ${user.data.name || "friend"}. Here's what I've got on you:\n\n🏢 ${user.data.businessName || "Your business"}\n📍 ${user.data.state} · ${user.data.entityType}\n📅 Annual report: ${reportInfo}\n💰 Tax savings target: $${est.low.toLocaleString()}–$${est.high.toLocaleString()}/month\n\nI'll reach out before anything is due. You won't hear from me unless something needs your attention — and when I do text, it matters.\n\nYou've got this. 🤝 — Cadence`;
 
-    // Send vCard follow-up after a short delay so it feels natural
-    setTimeout(async () => {
-      try {
-        const client = twilio(
-          process.env.TWILIO_ACCOUNT_SID,
-          process.env.TWILIO_AUTH_TOKEN
-        );
-        // Save-me prompt then vCard
-        await client.messages.create({
-          body: `One more thing — save me as a contact so you always know it's me texting you. 👇`,
-          from: process.env.TWILIO_PHONE_NUMBER,
-          to: from
-        });
-        await client.messages.create({
-          body: '',
-          from: process.env.TWILIO_PHONE_NUMBER,
-          to: from,
-          mediaUrl: ['https://getfilefirm.com/cadence.vcf']
-        });
-      } catch (err) {
-        console.error('vCard send error:', err.message);
-      }
-    }, 3000);
+    // Send vCard follow-up once — guard against double-send (Twilio retries, rollbacks, etc.)
+    if (!user.data.contactSent) {
+      user.data.contactSent = true;
+      await saveUser(user);
+
+      setTimeout(async () => {
+        try {
+          const client = twilio(
+            process.env.TWILIO_ACCOUNT_SID,
+            process.env.TWILIO_AUTH_TOKEN
+          );
+          await client.messages.create({
+            body: `One more thing — save me as a contact so you always know it's me texting you. 👇`,
+            from: process.env.TWILIO_PHONE_NUMBER,
+            to: from
+          });
+          await client.messages.create({
+            body: '',
+            from: process.env.TWILIO_PHONE_NUMBER,
+            to: from,
+            mediaUrl: ['https://getfilefirm.com/cadence.vcf']
+          });
+        } catch (err) {
+          console.error('vCard send error:', err.message);
+        }
+      }, 3000);
+    }
 
     return reply(res, summaryMsg);
   }
@@ -768,22 +772,7 @@ app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
-// ── Cadence vCard ────────────────────────────────────────────────────────
-app.get("/cadence.vcf", (req, res) => {
-  const vcard = [
-    'BEGIN:VCARD',
-    'VERSION:3.0',
-    'FN:Cadence · FileFirm',
-    'ORG:FileFirm',
-    'TEL;TYPE=CELL:+17703433911',
-    'URL:https://getfilefirm.com',
-    'NOTE:Your FileFirm business assistant. Text HELP anytime.',
-    'END:VCARD'
-  ].join('\n');
-  res.setHeader('Content-Type', 'text/vcard');
-  res.setHeader('Content-Disposition', 'attachment; filename="Cadence-FileFirm.vcf"');
-  res.send(vcard);
-});
+// ── Cadence vCard (served from public/cadence.vcf) ───────────────────────
 
 // ── Privacy Policy ───────────────────────────────────────────────────────
 app.get("/privacy", (req, res) => {
