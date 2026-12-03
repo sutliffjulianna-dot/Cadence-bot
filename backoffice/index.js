@@ -316,6 +316,50 @@ function createBackOffice(opts) {
     return { ok: true };
   });
 
+  /* ───────── revenue: members, subscription run-rate (from Stripe) and income you record by hand ───────── */
+  const INCOME_TYPES = ["ads", "sponsor", "partner", "affiliate", "services", "other"];
+  api("get", "/revenue", async (req, res, c) => {
+    const months = 6;
+    const m = (await c.query(`select count(*)::int total,
+        count(*) filter (where created_at >= now() - interval '30 days')::int new30,
+        count(*) filter (where last_active >= now() - interval '7 days')::int active7,
+        count(*) filter (where last_active >= now() - interval '30 days')::int active30 from members`)).rows[0];
+    const signups = (await c.query(`select to_char(date_trunc('month', created_at), 'YYYY-MM') as month, count(*)::int n from members
+        where created_at >= date_trunc('month', now()) - interval '${months - 1} months' group by 1 order by 1`)).rows;
+    // Run-rate from active/trialing subscriptions at the price Stripe reported; yearly prices are spread over 12 months.
+    const subs = (await c.query(`select coalesce(p.plan_key, m.plan, 'free') as plan, count(*)::int n,
+        sum(case when p.amount_cents is null then 0 when p.interval = 'year' then p.amount_cents / 12.0 else p.amount_cents end)::float as mrr_cents,
+        count(*) filter (where p.price_id is null)::int as unpriced
+        from members m left join stripe_plans p on p.price_id = m.price_id
+        where m.subscription_status in ('active','trialing') group by 1 order by 1`)).rows;
+    const priced = (await c.query("select count(*)::int n from stripe_plans where amount_cents is not null")).rows[0].n;
+    const byType = (await c.query(`select source_type, sum(amount_cents)::int cents, count(*)::int n from income_entries
+        where entry_date >= date_trunc('month', now())::date - interval '${months - 1} months' group by 1 order by 2 desc`)).rows;
+    const byMonth = (await c.query(`select to_char(date_trunc('month', entry_date), 'YYYY-MM') as month, source_type, sum(amount_cents)::int cents from income_entries
+        where entry_date >= date_trunc('month', now())::date - interval '${months - 1} months' group by 1, 2 order by 1`)).rows;
+    const thisMonth = (await c.query("select coalesce(sum(amount_cents),0)::int cents from income_entries where date_trunc('month', entry_date) = date_trunc('month', now())")).rows[0].cents;
+    const entries = (await c.query("select id, entry_date::text as entry_date, amount_cents, source_type, source_name, note from income_entries order by entry_date desc, created_at desc limit 50")).rows;
+    return { members: m, signups, subscriptions: subs, stripeConfigured: !!stripe && !!stripeWebhookSecret, pricesSynced: priced, incomeByType: byType, incomeByMonth: byMonth, incomeThisMonth: thisMonth, entries };
+  });
+  api("post", "/income", async (req, res, c, user) => {
+    const b = req.body || {};
+    const date = asDate(b.entry_date, "entry_date"); if (!date) throw bad("Choose the date the money came in.");
+    if (!INCOME_TYPES.includes(b.source_type)) throw bad("source_type must be one of: " + INCOME_TYPES.join(", "));
+    let cents = b.amount_cents;
+    if (cents === undefined || cents === null) { const d = Number(String(b.amount ?? "").replace(/[$,\s]/g, "")); cents = Math.round(d * 100); }
+    if (!Number.isInteger(cents) || cents <= 0 || cents > 100000000) throw bad("Amount must be more than $0 and at most $1,000,000.");
+    const r = await c.query("insert into income_entries (entry_date, amount_cents, source_type, source_name, note, created_by) values ($1,$2,$3,$4,$5,$6) returning id",
+      [date, cents, b.source_type, textOrNull(b.source_name), textOrNull(b.note), user.id]);
+    await audit(c, user, "income.add", r.rows[0].id, { amount_cents: cents, source_type: b.source_type });
+    return { id: r.rows[0].id };
+  });
+  api("delete", "/income/:id", async (req, res, c, user) => {
+    const r = await c.query("delete from income_entries where id = $1 returning id", [req.params.id]);
+    if (!r.rows.length) throw new HttpError(404, "No such entry.");
+    await audit(c, user, "income.delete", req.params.id, null);
+    return { ok: true };
+  });
+
   /* ───────── import the entries saved in the old browser-based Back Office ───────── */
   async function planImport(c, payload) {
     const { rows, skipped, duplicates, found } = normalizeAll(payload);
