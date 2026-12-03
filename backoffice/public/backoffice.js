@@ -1,0 +1,279 @@
+/* FileFirm Back Office UI. No inline scripts (CSP). All data goes through /api/admin with a bearer token;
+   the server and the database both refuse anyone who is not an admin. */
+(function () {
+  "use strict";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var esc = function (v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var app = $("#app");
+
+  /* ───────── session ───────── */
+  var session = null;
+  try { session = JSON.parse(sessionStorage.getItem("ff_bo") || "null"); } catch (e) {}
+  function setSession(s) { session = s; try { s ? sessionStorage.setItem("ff_bo", JSON.stringify(s)) : sessionStorage.removeItem("ff_bo"); } catch (e) {} }
+
+  async function raw(method, path, body, token) {
+    var r = await fetch("/api/admin" + path, { method: method, headers: Object.assign({ "Content-Type": "application/json" }, token ? { Authorization: "Bearer " + token } : {}), body: body === undefined ? undefined : JSON.stringify(body) });
+    var j = null; try { j = await r.json(); } catch (e) {}
+    return { ok: r.ok, status: r.status, data: j };
+  }
+  async function api(method, path, body) {
+    if (!session) throw new Error("Sign in required.");
+    var r = await raw(method, path, body, session.access_token);
+    if (r.status === 401 && session.refresh_token) {                    // one silent refresh, then retry
+      var n = await raw("POST", "/refresh", { refresh_token: session.refresh_token });
+      if (n.ok) { setSession(n.data); r = await raw(method, path, body, session.access_token); }
+    }
+    if (r.status === 401 || r.status === 403 && /not a Back Office admin/.test((r.data || {}).error || "")) { setSession(null); renderLogin((r.data || {}).error); throw new Error("signed out"); }
+    if (!r.ok) throw new Error((r.data && r.data.error) || "Request failed (" + r.status + ")");
+    return r.data;
+  }
+
+  /* ───────── formatting ───────── */
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function fdate(v) {
+    if (!v) return "—";
+    var s = String(v), m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (m && s.length === 10) return MON[+m[2] - 1] + " " + +m[3] + ", " + m[1];
+    var d = new Date(s); return isNaN(d) ? "—" : MON[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+  }
+  function memberFor(days) {
+    if (days == null) return "—"; days = +days;
+    if (days < 31) return days + (days === 1 ? " day" : " days");
+    var mo = Math.floor(days / 30.44); if (mo < 12) return mo + " mo";
+    var y = Math.floor(mo / 12), r = mo % 12; return y + " yr" + (r ? " " + r + " mo" : "");
+  }
+  var STATUS = { unknown: "Unknown", not_started: "Not started", in_progress: "In progress", registered: "Registered", needs_follow_up: "Needs follow-up" };
+  var STATUS_CLS = { registered: "ok", in_progress: "", not_started: "warn", needs_follow_up: "bad", unknown: "" };
+  var PLAN = { free: "Free", filefirm: "FileFirm", pro: "FileFirm Pro" };
+  var pill = function (t, c) { return '<span class="pill ' + (c || "") + '">' + esc(t) + "</span>"; };
+  var dueCls = function (d) { if (!d) return ""; var days = Math.ceil((new Date(d + "T00:00:00") - Date.now()) / 864e5); return days < 0 ? "bad" : days <= 14 ? "warn" : ""; };
+  var money = function (c) { return c == null ? "" : "$" + (c / 100).toFixed(2).replace(/\.00$/, ""); };
+  var sel = function (name, opts, cur, extra) { return '<select name="' + name + '" ' + (extra || "") + ">" + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>"; };
+  var STATUS_OPTS = Object.keys(STATUS).map(function (k) { return [k, STATUS[k]]; });
+
+  var toastTimer;
+  function notify(msg, kind) {
+    var el = $("#note"); if (!el) return;
+    el.innerHTML = '<div class="notice ' + (kind || "ok") + '" role="status">' + esc(msg) + "</div>";
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.innerHTML = ""; }, 6000);
+  }
+  var fail = function (e) { if (e.message !== "signed out") notify(e.message, "bad"); };
+
+  /* ───────── shell ───────── */
+  var TABS = [["members", "Members"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
+  function shell(active, body) {
+    app.innerHTML = '<div class="top"><div class="bar"><div class="brand">FileFirm <small>Back Office · admin only</small></div>' +
+      '<div class="who"><span>' + esc(session.email || "") + '</span><button class="btn ghost small" style="color:var(--cream);border-color:rgba(156,183,217,.5)" data-act="signout">Sign out</button></div></div>' +
+      '<nav class="tabs" aria-label="Sections">' + TABS.map(function (t) { return '<a class="tab" href="#/' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : "") + ">" + t[1] + "</a>"; }).join("") +
+      '</nav><main class="sheet" id="sheet"><div id="note" aria-live="polite"></div>' + body + "</main></div>";
+  }
+
+  function renderLogin(msg) {
+    app.innerHTML = '<form class="login" data-form="login"><div><div class="eyebrow">Admin only</div><h1>FileFirm Back Office</h1></div>' +
+      (msg ? '<div class="notice bad" role="alert">' + esc(msg) + "</div>" : "") +
+      '<label class="f">Email<input name="email" type="email" autocomplete="username" required/></label>' +
+      '<label class="f">Password<input name="password" type="password" autocomplete="current-password" required/></label>' +
+      '<button class="btn" type="submit">Sign in</button><p class="faint">Only accounts on the admin list can enter. Everyone else is turned away by the server and the database.</p></form>';
+  }
+
+  /* ───────── views ───────── */
+  var memberFilter = { q: "", status: "", plan: "" };
+
+  async function viewMembers() {
+    shell("members", '<div class="eyebrow">Directory</div><h1>Members</h1><p class="lede">Everyone who has signed up. Join date is the real signup date and never changes; business start date is separate.</p>' +
+      '<form class="row" data-form="memberfilter"><input class="grow" name="q" type="search" placeholder="Search name, phone, email or business" value="' + esc(memberFilter.q) + '" aria-label="Search members"/>' +
+      sel("status", [["", "Any registration status"]].concat(STATUS_OPTS), memberFilter.status, 'aria-label="Registration status"') +
+      sel("plan", [["", "Any plan"], ["free", "Free"], ["filefirm", "FileFirm"], ["pro", "Pro"]], memberFilter.plan, 'aria-label="Plan"') +
+      '<button class="btn" type="submit">Search</button></form><div id="list" class="section" style="margin-top:18px"><p class="faint">Loading…</p></div>');
+    try {
+      var qs = "?q=" + encodeURIComponent(memberFilter.q) + "&status=" + memberFilter.status + "&plan=" + memberFilter.plan;
+      var d = await api("GET", "/members" + qs);
+      if (!d.members.length) { $("#list").innerHTML = '<div class="empty">' + (d.total ? "No members match that search." : "No members yet. They appear here as people sign up.") + "</div>"; return; }
+      $("#list").innerHTML = '<p class="faint" style="margin-bottom:8px">Showing ' + d.members.length + " of " + d.total + '</p><div class="tw"><table><thead><tr>' +
+        ["Name", "Phone", "Email", "Joined", "Member for", "Business started", "Registration", "Next due", "Last verified", "Plan", "Subscription"].map(function (h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        d.members.map(function (m) {
+          return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(m.phone) + '"><td><strong>' + esc(m.first_name || "—") + "</strong>" + (m.business_name ? '<div class="faint">' + esc(m.business_name) + "</div>" : "") + "</td><td>" + esc(m.phone) + "</td><td>" + esc(m.email || "—") +
+            "</td><td>" + fdate(m.created_at) + "</td><td>" + memberFor(m.membership_days) + "</td><td>" + fdate(m.business_start_date) + "</td><td>" + pill(STATUS[m.registration_status] || m.registration_status, STATUS_CLS[m.registration_status]) +
+            "</td><td>" + (m.next_due_date ? pill(fdate(m.next_due_date), dueCls(m.next_due_date)) : "—") + "</td><td>" + fdate(m.last_verified_at) + "</td><td>" + esc(PLAN[m.plan] || m.plan || "Free") +
+            "</td><td>" + (m.subscription_status ? pill(m.subscription_status, m.subscription_status === "active" || m.subscription_status === "trialing" ? "ok" : "warn") : '<span class="faint">none</span>') + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
+    } catch (e) { fail(e); }
+  }
+
+  async function viewMember(phone) {
+    shell("members", '<p class="faint">Loading…</p>');
+    try {
+      var d = await api("GET", "/members/" + encodeURIComponent(phone)), m = d.member;
+      var link = location.origin + "/?ref=" + m.referral_code;
+      var field = function (n, label, type, v) { return '<label class="f">' + label + '<input name="' + n + '" type="' + type + '" value="' + esc(v || "") + '"/></label>'; };
+      var inv = d.invitees.length ? '<div class="tw"><table><thead><tr><th>Invited</th><th>How</th><th>Plan</th><th>Rewards (decided by you)</th></tr></thead><tbody>' + d.invitees.map(function (i) {
+        return '<tr><td><a href="#/members/' + encodeURIComponent(i.invitee_phone) + '">' + esc(i.first_name || i.invitee_phone) + '</a><div class="faint">' + esc(i.invitee_phone) + "</div></td><td>" + pill(i.source === "manual" ? "Added by you" : "Referral link") + (i.note ? '<div class="faint wrap">' + esc(i.note) + "</div>" : "") + "</td><td>" + esc(PLAN[i.plan] || "Free") + (i.subscription_status ? '<div class="faint">' + esc(i.subscription_status) + "</div>" : "") +
+          '</td><td class="wrap">' + (i.rewards.length ? i.rewards.map(function (w) { return pill(w.status + (w.amount_cents != null ? " · " + money(w.amount_cents) : "") + (w.reward_type ? " · " + w.reward_type : ""), w.status === "granted" ? "ok" : w.status === "declined" ? "bad" : "warn"); }).join(" ") : '<span class="faint">No reward decided</span>') +
+          '<form class="row" data-form="reward" data-ref="' + esc(i.referral_id) + '" style="margin-top:8px">' + sel("status", [["pending", "Pending"], ["qualified", "Qualified"], ["granted", "Granted"], ["declined", "Declined"]], "pending", 'aria-label="Reward status"') +
+          '<input name="reward_type" placeholder="What (e.g. credit)" size="14" aria-label="Reward type"/><input name="dollars" placeholder="$" size="5" inputmode="decimal" aria-label="Amount in dollars"/><button class="btn small" type="submit">Add</button></form></td></tr>';
+      }).join("") + "</tbody></table></div>" : '<div class="empty">Nobody has signed up through this member yet.</div>';
+      var fu = d.followups.length ? '<div class="tw"><table><tbody>' + d.followups.map(function (f) {
+        return '<tr><td class="wrap">' + esc(f.note || f.kind) + '<div class="faint">' + esc(f.kind) + (f.due_date ? " · due " + fdate(f.due_date) : "") + "</div></td><td>" +
+          sel("fstatus", [["open", "Open"], ["waiting", "Waiting"], ["done", "Done"], ["dismissed", "Dismissed"]], f.status, 'data-act="fustatus" data-id="' + esc(f.id) + '" aria-label="Follow-up status"') + "</td></tr>";
+      }).join("") + "</tbody></table></div>" : '<div class="empty">No follow-ups.</div>';
+
+      shell("members", '<p><a href="#/members">← All members</a></p><div class="spread"><div><div class="eyebrow">Member</div><h1>' + esc(m.first_name || m.phone) + '</h1><p class="faint">' + esc(m.phone) + (m.email ? " · " + esc(m.email) : "") + "</p></div>" +
+        '<div class="row">' + pill(STATUS[m.registration_status], STATUS_CLS[m.registration_status]) + pill(PLAN[m.plan] || "Free") + "</div></div>" +
+        '<div class="two section"><form class="card" data-form="member" data-phone="' + esc(m.phone) + '" style="display:grid;gap:12px"><h2>Record</h2>' +
+        '<dl class="kv"><dt>Joined</dt><dd>' + fdate(m.created_at) + ' <span class="faint">— the real signup date; never edited</span></dd><dt>Member for</dt><dd>' + memberFor(m.membership_days) + '</dd><dt>Last verified</dt><dd>' + fdate(m.last_verified_at) + ' <button class="link" type="button" data-act="verify" data-phone="' + esc(m.phone) + '">Mark verified today</button></dd></dl>' +
+        field("first_name", "First name", "text", m.first_name) + field("email", "Email", "email", m.email) + field("business_name", "Business name", "text", m.business_name) +
+        '<div class="row">' + field("state", "State", "text", m.state) + field("entity_type", "Entity type", "text", m.entity_type) + "</div>" +
+        '<div class="row">' + field("business_start_date", "Business started", "date", m.business_start_date) + field("next_due_date", "Next due date", "date", m.next_due_date) + "</div>" +
+        '<label class="f">Registration status' + sel("registration_status", STATUS_OPTS, m.registration_status) + "</label>" +
+        '<label class="f">Your notes<textarea name="admin_notes">' + esc(m.admin_notes || "") + '</textarea></label><div><button class="btn" type="submit">Save changes</button></div></form>' +
+
+        '<div style="display:grid;gap:18px;align-content:start"><div class="card"><h2>Billing</h2><dl class="kv"><dt>Plan</dt><dd>' + esc(PLAN[m.plan] || "Free") + "</dd><dt>Subscription</dt><dd>" + esc(m.subscription_status || "none") + (m.cancel_at_period_end ? " (ends at period end)" : "") + "</dd><dt>Stripe price</dt><dd>" + esc(m.price_id || "—") + "</dd><dt>Current period ends</dt><dd>" + fdate(m.current_period_end) + "</dd></dl>" +
+        '<form class="row" data-form="stripelink" data-phone="' + esc(m.phone) + '" style="margin-top:12px"><input class="grow" name="stripe_customer_id" placeholder="Stripe customer id (cus_…)" value="' + esc(m.stripe_customer_id || "") + '" aria-label="Stripe customer id"/><button class="btn small" type="submit">Link</button></form></div>' +
+        '<div class="card"><h2>Referrals</h2><p class="faint">Their personal link — a signup through it is recorded here, but never counts as a reward on its own.</p><div class="row" style="margin:8px 0 14px"><input class="grow" readonly value="' + esc(link) + '" aria-label="Referral link"/><button class="btn small" data-act="copy" data-text="' + esc(link) + '">Copy</button></div>' +
+        "<h3>Invited by</h3><p>" + (d.invitedBy ? '<a href="#/members/' + encodeURIComponent(d.invitedBy.inviter_phone) + '">' + esc(d.invitedBy.first_name || d.invitedBy.inviter_phone) + "</a> " + pill(d.invitedBy.source === "manual" ? "Added by you" : "Referral link") : '<span class="faint">No one on record.</span>') + "</p>" +
+        '<form class="row" data-form="invitedby" data-invitee="' + esc(m.phone) + '" style="margin-top:8px"><input class="grow" name="inviter_phone" placeholder="Recommended by (phone)" aria-label="Inviter phone"/><input name="note" placeholder="Note" aria-label="Note"/><button class="btn small" type="submit">' + (d.invitedBy ? "Reassign" : "Add") + "</button></form></div></div></div>" +
+        '<div class="section"><h2>People they invited</h2>' + inv + '</div><div class="section"><h2>Registration follow-ups</h2>' + fu +
+        '<form class="row" data-form="followup" data-phone="' + esc(m.phone) + '" style="margin-top:12px"><input class="grow" name="note" placeholder="What needs following up?" aria-label="Follow-up note"/><input name="due_date" type="date" aria-label="Due date"/><button class="btn small" type="submit">Add follow-up</button></form></div>');
+    } catch (e) { fail(e); }
+  }
+
+  async function viewFollowups() {
+    shell("followups", '<div class="eyebrow">Registration</div><h1>Follow-ups</h1><p class="lede">Open items to check on, oldest due first.</p><div id="list"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/followups");
+      $("#list").innerHTML = d.followups.length ? '<div class="tw"><table><thead><tr><th>Member</th><th>What</th><th>Due</th><th>Status</th></tr></thead><tbody>' + d.followups.map(function (f) {
+        var closed = f.status === "done" || f.status === "dismissed";
+        return "<tr><td><a href=\"#/members/" + encodeURIComponent(f.member_phone) + '">' + esc(f.first_name || f.member_phone) + '</a><div class="faint">' + esc(f.business_name || "") + '</div></td><td class="wrap">' + esc(f.note || f.kind) + "</td><td>" + (f.due_date ? pill(fdate(f.due_date), closed ? "" : dueCls(f.due_date)) : "—") + "</td><td>" +
+          sel("fstatus", [["open", "Open"], ["waiting", "Waiting"], ["done", "Done"], ["dismissed", "Dismissed"]], f.status, 'data-act="fustatus" data-id="' + esc(f.id) + '" aria-label="Status"') + "</td></tr>";
+      }).join("") + "</tbody></table></div>" : '<div class="empty">No follow-ups yet. Add them from a member\'s profile.</div>';
+    } catch (e) { fail(e); }
+  }
+
+  async function viewReferrals() {
+    shell("referrals", '<div class="eyebrow">Growth</div><h1>Referrals</h1><p class="lede">A signup through someone\'s link is recorded here automatically. Whether it earns a reward is only ever your decision, made per referral.</p>' +
+      '<form class="card row" data-form="newref"><h3 style="width:100%">Add a referral from outside the link</h3><input name="inviter_phone" placeholder="Recommended by (phone)" aria-label="Inviter phone"/><input name="invitee_phone" placeholder="Person who joined (phone)" aria-label="Invitee phone"/><input class="grow" name="note" placeholder="Note (e.g. met at the market)" aria-label="Note"/><button class="btn" type="submit">Add referral</button></form>' +
+      '<div class="section" id="list"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/referrals");
+      $("#list").innerHTML = d.referrals.length ? '<div class="tw"><table><thead><tr><th>Invited by</th><th>Who joined</th><th>How</th><th>Their plan</th><th>Reward</th><th></th></tr></thead><tbody>' + d.referrals.map(function (r) {
+        return '<tr><td><a href="#/members/' + encodeURIComponent(r.inviter_phone) + '">' + esc(r.inviter_name || r.inviter_phone) + '</a></td><td><a href="#/members/' + encodeURIComponent(r.invitee_phone) + '">' + esc(r.invitee_name || r.invitee_phone) + "</a><div class=\"faint\">" + fdate(r.created_at) + "</div></td><td>" + pill(r.source === "manual" ? "Added by you" : "Referral link") + (r.note ? '<div class="faint">' + esc(r.note) + "</div>" : "") + "</td><td>" + esc(PLAN[r.invitee_plan] || "Free") + "</td><td>" +
+          (r.rewards.length ? r.rewards.map(function (w) { return pill(w.status + (w.amount_cents != null ? " · " + money(w.amount_cents) : "") + (w.reward_type ? " · " + w.reward_type : ""), w.status === "granted" ? "ok" : w.status === "declined" ? "bad" : "warn"); }).join(" ") : '<span class="faint">None decided</span>') +
+          '</td><td><button class="btn ghost small" data-act="delref" data-id="' + esc(r.id) + '">Remove</button></td></tr>';
+      }).join("") + "</tbody></table></div><p class=\"faint\" style=\"margin-top:8px\">To decide a reward, open the inviter's profile.</p>" : '<div class="empty">No referrals yet.</div>';
+    } catch (e) { fail(e); }
+  }
+
+  async function viewBilling() {
+    shell("billing", '<div class="eyebrow">Stripe</div><h1>Billing</h1><p class="lede">What Stripe has told us about each member\'s plan. Read-only here: changes happen in Stripe and arrive by webhook.</p><div id="b"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/billing");
+      var plans = d.plans.length ? '<div class="tw"><table><thead><tr><th>Stripe price</th><th>Name</th><th>Amount</th><th>Counts as</th></tr></thead><tbody>' + d.plans.map(function (p) {
+        return "<tr><td><code>" + esc(p.price_id) + "</code>" + (p.active ? "" : ' <span class="faint">(inactive)</span>') + "</td><td>" + esc(p.nickname || "—") + "</td><td>" + (p.amount_cents != null ? money(p.amount_cents) + (p.interval && p.interval !== "one_time" ? " / " + esc(p.interval) : "") : "—") + "</td><td>" +
+          sel("plan_key", [["", "Not mapped"], ["free", "Free"], ["filefirm", "FileFirm"], ["pro", "FileFirm Pro"]], p.plan_key || "", 'data-act="mapplan" data-id="' + esc(p.price_id) + '" aria-label="Plan for ' + esc(p.price_id) + '"') + "</td></tr>";
+      }).join("") + "</tbody></table></div>" : '<div class="empty">No plans synced yet. Once your Stripe account has prices, press “Sync plans from Stripe”.</div>';
+      var counts = d.byPlan.length ? '<div class="grid">' + d.byPlan.map(function (r) { return '<div class="card"><div class="faint">' + esc(PLAN[r.plan] || r.plan) + " · " + esc(r.subscription_status) + '</div><div style="font:600 28px var(--serif)">' + r.n + "</div></div>"; }).join("") + "</div>" : '<div class="empty">No members yet.</div>';
+      var probs = d.problemEvents.length ? '<div class="tw"><table><thead><tr><th>When</th><th>Event</th><th>Problem</th></tr></thead><tbody>' + d.problemEvents.map(function (e) { return "<tr><td>" + fdate(e.received_at) + "</td><td>" + esc(e.type) + '</td><td class="wrap">' + pill(e.status, "bad") + " " + esc(e.detail || "") + "</td></tr>"; }).join("") + "</tbody></table></div><p class=\"faint\" style=\"margin-top:8px\">Fix an unmatched customer by pasting its cus_… id into the right member's Billing box.</p>" : '<div class="empty">Nothing unmatched.</div>';
+      $("#b").innerHTML = (d.stripeConfigured ? '<div class="notice ok">Stripe webhook is configured. Add this endpoint in Stripe: <code>' + esc(location.origin) + "/webhooks/stripe</code></div>" : '<div class="notice">Stripe is not connected yet. Set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET on the server, then add <code>' + esc(location.origin) + "/webhooks/stripe</code> in Stripe. Nothing below is invented in the meantime.</div>") +
+        '<div class="spread"><h2>Plans &amp; prices</h2><button class="btn" data-act="syncplans"' + (d.stripeConfigured ? "" : " disabled") + ">Sync plans from Stripe</button></div>" + plans +
+        '<div class="section"><h2>Members by plan and status</h2>' + counts + '</div><div class="section"><h2>Events that need a look</h2>' + probs + '</div><p class="faint section">Events received so far: ' + d.eventsReceived + "</p>";
+    } catch (e) { fail(e); }
+  }
+
+  var SNIPPET = "(()=>{const d={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);d[k]=localStorage.getItem(k)}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));a.download='filefirm-backoffice-export.json';a.click()})()";
+  var importPayload = null, importName = "";
+  function viewImport() {
+    importPayload = null;
+    shell("import", '<div class="eyebrow">Bring your old entries over</div><h1>Import</h1><p class="lede">Moves the entries saved in your old browser-based Back Office into the database. It only fills blanks: existing members, their signup dates and anything you have already set are never overwritten, and the untouched original file is kept.</p>' +
+      '<div class="two"><div class="card"><h2>1 · Export from the old page</h2><p class="faint" style="margin-bottom:10px">Browsers keep these entries separately for each website, so this has to run on the old page itself. Open it, press F12 (or ⌥⌘I on a Mac), choose Console, paste this, press Enter. A file downloads.</p><div class="code" id="snip">' + esc(SNIPPET) + '</div><div style="margin-top:10px"><button class="btn small" data-act="copy" data-text="' + esc(SNIPPET) + '">Copy</button></div></div>' +
+      '<div class="card" style="display:grid;gap:12px;align-content:start"><h2>2 · Choose the file</h2><input id="file" type="file" accept=".json,application/json,.txt" aria-label="Exported file"/><label class="f">…or paste its contents<textarea id="paste" placeholder="Paste exported JSON here"></textarea></label><div class="row"><button class="btn" data-act="preview">Preview (changes nothing)</button><button class="btn" id="commit" data-act="commit" disabled>Import</button></div></div></div><div id="result" class="section"></div>');
+  }
+  function showPreview(d, committed) {
+    var s = d.summary;
+    var t = function (rows, cols) { return rows.length ? '<div class="tw"><table><thead><tr>' + cols.map(function (c) { return "<th>" + c[0] + "</th>"; }).join("") + "</tr></thead><tbody>" + rows.map(function (r) { return "<tr>" + cols.map(function (c) { return '<td class="wrap">' + esc(c[1](r)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>" : ""; };
+    $("#result").innerHTML = '<div class="notice ' + (committed ? "ok" : "") + '">' + (committed ? "Imported. " : "Preview only — nothing has been changed. ") + s.recordsFound + " entries found · " + s.willCreate + (committed ? " members created" : " new members") + " · " + s.willUpdate + (committed ? " members filled in" : " existing members get blanks filled") + " · " + s.unchanged + " already up to date · " + s.skipped + " skipped · " + s.conflicts + " differences kept as they are" + (s.duplicatesInFile ? " · " + s.duplicatesInFile + " duplicate rows merged" : "") + ".</div>" +
+      (d.creates && d.creates.length ? "<h3>New members</h3>" + t(d.creates, [["Phone", function (r) { return r.phone; }], ["Name", function (r) { return r.first_name || ""; }], ["Joined", function (r) { return r.joined || "today"; }], ["Business started", function (r) { return r.business_start_date || ""; }]]) : "") +
+      (d.updates && d.updates.length ? '<h3 style="margin-top:14px">Blanks that will be filled</h3>' + t(d.updates, [["Phone", function (r) { return r.phone; }], ["Fills", function (r) { return Object.keys(r.fill).join(", "); }]]) : "") +
+      (d.conflicts && d.conflicts.length ? '<h3 style="margin-top:14px">Different from what you already have (kept as is)</h3>' + t(d.conflicts, [["Phone", function (r) { return r.phone; }], ["Field", function (r) { return r.field; }], ["Kept", function (r) { return r.kept; }], ["File says", function (r) { return r.imported; }]]) : "") +
+      (d.skipped && d.skipped.length ? '<h3 style="margin-top:14px">Skipped</h3>' + t(d.skipped, [["Entry", function (r) { return r.sample || "(no name)"; }], ["Why", function (r) { return r.reason; }]]) : "");
+  }
+
+  async function viewLaunch() {
+    shell("launch", '<div class="eyebrow">Before you go live</div><h1>Launch checklist</h1><p class="lede">Kept in the database, so it is the same on every device.</p><div id="list"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/launch");
+      $("#list").innerHTML = '<div class="tw"><table><tbody>' + d.items.map(function (i) {
+        return '<tr><td class="wrap"><strong>' + esc(i.title) + '</strong></td><td>' + sel("lstatus", [["todo", "To do"], ["in_progress", "In progress"], ["blocked", "Blocked"], ["done", "Done"]], i.status, 'data-act="lstatus" data-id="' + esc(i.id) + '" aria-label="Status of ' + esc(i.title) + '"') + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+    } catch (e) { fail(e); }
+  }
+
+  /* ───────── router ───────── */
+  function route() {
+    if (!session) return renderLogin();
+    var h = (location.hash || "#/members").replace(/^#\//, "").split("/");
+    var key = h[0];
+    if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
+    ({ members: viewMembers, followups: viewFollowups, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewMembers)();
+  }
+  window.addEventListener("hashchange", route);
+
+  /* ───────── actions ───────── */
+  var dollarsToCents = function (v) { v = String(v || "").trim().replace(/^\$/, ""); if (v === "") return null; var n = Math.round(parseFloat(v) * 100); return isNaN(n) ? NaN : n; };
+  var formData = function (f) { var o = {}; new FormData(f).forEach(function (v, k) { o[k] = v; }); return o; };
+
+  document.addEventListener("submit", async function (ev) {
+    var f = ev.target.closest("[data-form]"); if (!f) return; ev.preventDefault();
+    var kind = f.dataset.form, d = formData(f);
+    try {
+      if (kind === "login") {
+        var r = await raw("POST", "/login", { email: d.email, password: d.password });
+        if (!r.ok) return renderLogin((r.data && r.data.error) || "Sign-in failed.");
+        setSession(r.data); location.hash = "#/members"; return route();
+      }
+      if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "" }; return viewMembers(); }
+      if (kind === "member") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone), d); await viewMember(f.dataset.phone); return notify("Saved."); }
+      if (kind === "stripelink") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone) + "/stripe", d); await viewMember(f.dataset.phone); return notify("Stripe customer linked."); }
+      if (kind === "followup") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/followups", { note: d.note, due_date: d.due_date || null }); await viewMember(f.dataset.phone); return notify("Follow-up added."); }
+      if (kind === "invitedby") { await api("POST", "/referrals", { inviter_phone: d.inviter_phone, invitee_phone: f.dataset.invitee, note: d.note, replace: true }); await viewMember(f.dataset.invitee); return notify("Referral recorded."); }
+      if (kind === "newref") { await api("POST", "/referrals", d); await viewReferrals(); return notify("Referral added."); }
+      if (kind === "reward") {
+        var cents = dollarsToCents(d.dollars); if (isNaN(cents)) throw new Error("Amount must be a number.");
+        await api("POST", "/referrals/" + f.dataset.ref + "/rewards", { status: d.status, reward_type: d.reward_type, amount_cents: cents });
+        return route();
+      }
+    } catch (e) { fail(e); }
+  });
+
+  document.addEventListener("change", async function (ev) {
+    var t = ev.target, a = t.dataset && t.dataset.act; if (!a) return;
+    try {
+      if (a === "fustatus") { await api("PATCH", "/followups/" + t.dataset.id, { status: t.value }); notify("Updated."); }
+      if (a === "mapplan") { await api("PATCH", "/billing/plans/" + encodeURIComponent(t.dataset.id), { plan_key: t.value || null }); notify("Price mapped."); }
+      if (a === "lstatus") { await api("PATCH", "/launch/" + t.dataset.id, { status: t.value }); notify("Updated."); }
+    } catch (e) { fail(e); }
+  });
+
+  document.addEventListener("click", async function (ev) {
+    var el = ev.target.closest("[data-act]"); if (!el || el.tagName === "SELECT") return;
+    var a = el.dataset.act;
+    try {
+      if (a === "signout") { setSession(null); return renderLogin(); }
+      if (a === "open") { location.hash = "#/members/" + encodeURIComponent(el.dataset.phone); return; }
+      if (a === "verify") { await api("PATCH", "/members/" + encodeURIComponent(el.dataset.phone), { verify: true }); await viewMember(el.dataset.phone); return notify("Marked verified today."); }
+      if (a === "copy") { try { await navigator.clipboard.writeText(el.dataset.text); notify("Copied."); } catch (e) { notify("Select the text and copy it manually.", "bad"); } return; }
+      if (a === "delref") { if (!confirm("Remove this referral? Any rewards attached to it are removed too.")) return; await api("DELETE", "/referrals/" + el.dataset.id); await viewReferrals(); return notify("Removed."); }
+      if (a === "syncplans") { var s = await api("POST", "/billing/sync-plans"); await viewBilling(); return notify("Synced " + s.synced + " prices from Stripe."); }
+      if (a === "preview" || a === "commit") {
+        var text = $("#paste").value.trim(), file = $("#file").files[0];
+        if (file && !text) { text = await file.text(); importName = file.name; } else if (text) importName = "pasted";
+        if (!text) throw new Error("Choose a file or paste its contents first.");
+        var payload; try { payload = JSON.parse(text); } catch (e) { throw new Error("That is not valid JSON. Use the export snippet in step 1."); }
+        if (a === "preview") { var p = await api("POST", "/import/preview", { payload: payload }); importPayload = payload; showPreview(p, false); $("#commit").disabled = !(p.summary.willCreate || p.summary.willUpdate); return; }
+        var c = await api("POST", "/import/commit", { payload: payload, filename: importName }); showPreview(Object.assign({ creates: [], updates: [] }, c), true); $("#commit").disabled = true;
+      }
+    } catch (e) { fail(e); }
+  });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && ev.target.matches('tr[data-act="open"]')) ev.target.click(); });
+
+  route();
+})();
