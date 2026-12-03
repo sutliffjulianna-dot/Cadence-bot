@@ -4,6 +4,10 @@ const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const app = express();
 
+// Shown once, at the start, so people know why they are about to be asked questions.
+const INTRO_RUNDOWN = "Here's how this works: I'll ask about 8 quick questions (business name, state, type, when you registered, and where you stand on filings, taxes and an EIN) so I know which deadlines apply to you and when to remind you. About 3 minutes, and you can reply HELP any time.";
+
+
 // ── Back Office (private admin area) ─────────────────────────────────────
 // Mounted BEFORE the global body parsers: the Stripe webhook needs the raw body and the
 // importer needs a larger JSON limit. Wrapped so a Back Office problem can never stop the SMS bot.
@@ -288,7 +292,8 @@ app.post("/signup", async (req, res) => {
         `Hey ${firstName}! I'm Cadence — your FileFirm business assistant. I'll text you before anything is due: taxes, state filings, deadlines. No surprises.\n\n` +
         `Msg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out, HELP for help.\n` +
         `Terms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\n` +
-        `I've got your ${state} ${entityType || "business"} profile started. One quick question — what's the name of your business?`;
+        `I've got your ${state} ${entityType || "business"} profile started.\n\n` +
+        `${INTRO_RUNDOWN}\n\nFirst question — what's the name of your business?`;
 
       await sendSMS(cleanPhone, welcomeMsg);
     }
@@ -474,13 +479,13 @@ app.post("/sms", async (req, res) => {
         sms_consent_method: "VIA_TEXT"
       }).eq("phone", from);
       return reply(res,
-        `Hey! I'm Cadence, your FileFirm business assistant. I'll keep track of your deadlines and reach out before anything is due — taxes, state filings, all of it.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out, HELP for help.\nTerms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\nLet's get you set up — takes about 3 minutes. What's your first name?`
+        `Hey! I'm Cadence, your FileFirm business assistant. I'll keep track of your deadlines and reach out before anything is due — taxes, state filings, all of it.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out, HELP for help.\nTerms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\n${INTRO_RUNDOWN}\n\nFirst — what's your first name?`
       );
     }
     // Otherwise send the compliant intro and hold at step 0
     await saveUser(user);
     return reply(res,
-      `Hey! I'm Cadence — a business assistant from FileFirm. I track your deadlines and text you before anything is due: taxes, state filings, annual reports.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply.\nReply STOP to opt out. Reply HELP for help.\nTerms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\nReply YES to get started, or STOP if you're not interested.`
+      `Hey! I'm Cadence — a business assistant from FileFirm. I track your deadlines and text you before anything is due: taxes, state filings, annual reports.\n\nMsg frequency: 2–8 msgs/month. Msg & data rates may apply.\nReply STOP to opt out. Reply HELP for help.\nTerms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\nReply YES to get started and I'll ask a few quick questions to set up your deadlines, or STOP if you're not interested.`
     );
   }
 
