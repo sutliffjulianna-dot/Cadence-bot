@@ -83,3 +83,6 @@ tbody tr.click:hover{background:#F7EFDF}
 .hb i{display:block;height:14px;border-radius:4px;background:var(--navy);min-width:2px}
 .hb .num{font-variant-numeric:tabular-nums;min-width:56px;text-align:right}
 .tab:nth-child(7){--c:#B9C9AE}
+
+.h2s{font:600 18px var(--serif);color:var(--navy);cursor:pointer;margin:6px 0}
+details.section{margin:18px 0}

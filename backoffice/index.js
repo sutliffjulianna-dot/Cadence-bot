@@ -25,7 +25,8 @@ const MEMBER_COLS = `
   to_char(m.business_start_date,'YYYY-MM-DD') as business_start_date,
   m.registration_status, to_char(m.next_due_date,'YYYY-MM-DD') as next_due_date, m.last_verified_at,
   m.plan, m.subscription_status, m.price_id, m.current_period_end, m.cancel_at_period_end,
-  m.stripe_customer_id, m.referral_code, m.admin_notes, m.signup_source`;
+  m.stripe_customer_id, m.referral_code, m.admin_notes, m.signup_source,
+  m.last_active, m.onboarding_step`;
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
@@ -137,6 +138,8 @@ function createBackOffice(opts) {
   api("get", "/members", async (req, res, c) => {
     const q = textOrNull(req.query.q), status = textOrNull(req.query.status), plan = textOrNull(req.query.plan);
     if (status && !STATUSES.includes(status)) throw bad("Unknown registration status");
+    const act = textOrNull(req.query.activity);
+    if (act && !['active', 'inactive'].includes(act)) throw bad('activity must be active or inactive');
     const lim = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
     const r = await c.query(`
       select ${MEMBER_COLS},
@@ -146,12 +149,37 @@ function createBackOffice(opts) {
       where ($1::text is null or m.phone ilike $1 or m.first_name ilike $1 or m.email ilike $1 or m.business_name ilike $1)
         and ($2::text is null or m.registration_status = $2)
         and ($3::text is null or m.plan = $3)
-      order by m.created_at desc nulls last limit $4`,
-      [q ? `%${q}%` : null, status, plan, lim]);
+        and ($5::text is null or ($5 = 'active' and m.last_active >= now() - interval '30 days')
+             or ($5 = 'inactive' and (m.last_active is null or m.last_active < now() - interval '30 days')))
+      order by m.last_active desc nulls last, m.created_at desc nulls last limit $4`,
+      [q ? `%${q}%` : null, status, plan, lim, act]);
     const total = (await c.query("select count(*)::int n from members")).rows[0].n;
     return { total, members: r.rows };
   });
 
+  // Member activity and mix. Active = texted the bot in the last 30 days; Inactive = longer ago, or never.
+  api("get", "/members/insights", async (req, res, c) => {
+    const one = async (sql) => (await c.query(sql)).rows;
+    const [t] = await one(`select count(*)::int total,
+      count(*) filter (where last_active >= now() - interval '7 days')::int active7,
+      count(*) filter (where last_active >= now() - interval '30 days')::int active30,
+      count(*) filter (where last_active is null or last_active < now() - interval '30 days')::int inactive,
+      count(*) filter (where onboarding_step >= 12)::int finished,
+      count(*) filter (where coalesce(onboarding_step,0) < 12)::int unfinished,
+      coalesce(round(avg(now()::date - created_at::date))::int, 0) as avg_days from members`);
+    const source = await one("select coalesce(signup_source,'unknown') as k, count(*)::int n from members group by 1 order by 2 desc");
+    const states = await one("select coalesce(nullif(state,''),'Not given') as k, count(*)::int n from members group by 1 order by 2 desc limit 8");
+    const entity = await one("select coalesce(nullif(entity_type,''),'Not given') as k, count(*)::int n from members group by 1 order by 2 desc limit 8");
+    const plan = await one("select coalesce(plan,'free') as k, count(*)::int n from members group by 1 order by 2 desc");
+    const reg = await one("select registration_status as k, count(*)::int n from members group by 1 order by 2 desc");
+    const stuck = await one("select onboarding_step as k, count(*)::int n from members where coalesce(onboarding_step,0) < 12 group by 1 order by 2 desc, 1 limit 6");
+    const cohorts = await one(`select to_char(date_trunc('month', created_at),'YYYY-MM') as month, count(*)::int joined,
+      count(*) filter (where last_active >= now() - interval '30 days')::int still_active
+      from members where created_at >= date_trunc('month', now()) - interval '5 months' group by 1 order by 1`);
+    const quiet = await one(`select phone, first_name, business_name, last_active, onboarding_step, plan
+      from members where last_active < now() - interval '30 days' and coalesce(plan,'free') <> 'free' order by last_active limit 10`);
+    return { totals: t, source, states, entity, plan, registration: reg, stuckSteps: stuck, cohorts, quietPaying: quiet };
+  });
   api("get", "/members/:phone", async (req, res, c) => {
     const phone = phoneOr400(req.params.phone, "phone");
     const m = (await c.query(`select ${MEMBER_COLS} from members m where m.phone = $1`, [phone])).rows[0];

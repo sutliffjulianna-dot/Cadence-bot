@@ -77,7 +77,7 @@
   }
 
   /* ───────── views ───────── */
-  var memberFilter = { q: "", status: "", plan: "" };
+  var memberFilter = { q: "", status: "", plan: "", activity: "" };
 
 
   var INCOME = { ads: "Ads", sponsor: "Sponsor", partner: "Partner", affiliate: "Affiliate", services: "Services", other: "Other" };
@@ -121,21 +121,48 @@
   }
   function incomeAdd(o, k, v) { o[k] = (o[k] || 0) + v; }
 
+
+  function lastActive(v) {
+    if (!v) return pill("Never", "bad");
+    var days = Math.floor((Date.now() - new Date(v)) / 864e5);
+    return pill(days <= 0 ? "Today" : days === 1 ? "Yesterday" : days + " days ago", days <= 7 ? "ok" : days <= 30 ? "" : "warn");
+  }
+  var pct = function (a, b) { return b ? Math.round((a / b) * 100) + "%" : "—"; };
+  async function loadInsights() {
+    var el = $("#ins"); if (!el) return;
+    try {
+      var d = await api("GET", "/members/insights"), t = d.totals;
+      if (!$("#ins")) return;
+      var list = function (rows, label) { return rows.length ? bars(rows.map(function (r) { return { label: label ? label(r.k) : r.k, v: r.n }; }), String) : '<div class="empty">No data yet.</div>'; };
+      var steps = d.stuckSteps.length ? d.stuckSteps.map(function (r) { return { k: "Step " + (r.k || 0), n: r.n }; }) : [];
+      $("#ins").innerHTML = '<div class="grid">' + tile("Active members", t.active30, pct(t.active30, t.total) + " texted in the last 30 days") + tile("Inactive members", t.inactive, "30+ days quiet, or never texted") +
+        tile("Active this week", t.active7, "texted in the last 7 days") + tile("Finished setup", t.finished, pct(t.finished, t.total) + " answered all 12 questions") + tile("Average time as a member", t.avg_days + " days", "from real signup dates") + "</div>";
+      $("#ins2").innerHTML = '<details class="section"><summary class="h2s">More about your members</summary><div class="two" style="margin-top:12px"><div class="card"><h3>Plans</h3>' + list(d.plan, function (k) { return PLAN[k] || k; }) + '</div><div class="card"><h3>Where they signed up</h3>' + list(d.source) + "</div>" +
+        '<div class="card"><h3>States</h3>' + list(d.states) + '</div><div class="card"><h3>Business type</h3>' + list(d.entity) + "</div>" +
+        '<div class="card"><h3>Registration status</h3>' + list(d.registration, function (k) { return STATUS[k] || k; }) + '</div><div class="card"><h3>Where unfinished setups stopped</h3>' + (steps.length ? list(steps) : '<div class="empty">Everyone has finished setup.</div>') + "</div></div>" +
+        '<div class="card" style="margin-top:14px"><h3>Do people keep coming back? (by month they joined)</h3>' + (d.cohorts.length ? '<div class="tw"><table><thead><tr><th>Joined</th><th>Members</th><th>Active in last 30 days</th><th>Share</th></tr></thead><tbody>' + d.cohorts.map(function (r) { return "<tr><td>" + monthLabel(r.month) + "</td><td>" + r.joined + "</td><td>" + r.still_active + "</td><td>" + pct(r.still_active, r.joined) + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="empty">No members yet.</div>') + "</div>" +
+        (d.quietPaying.length ? '<div class="card" style="margin-top:14px"><h3>Paying but quiet for 30+ days</h3><div class="tw"><table><tbody>' + d.quietPaying.map(function (r) { return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(r.phone) + '"><td>' + esc(r.first_name || r.phone) + '</td><td>' + esc(PLAN[r.plan] || r.plan) + "</td><td>" + lastActive(r.last_active) + "</td></tr>"; }).join("") + "</tbody></table></div></div>" : "") +
+        "</details>";
+    } catch (e) { fail(e); }
+  }
+
   async function viewMembers() {
     shell("members", '<div class="eyebrow">Directory</div><h1>Members</h1><p class="lede">Everyone who has signed up. Join date is the real signup date and never changes; business start date is separate.</p>' +
-      '<form class="row" data-form="memberfilter"><input class="grow" name="q" type="search" placeholder="Search name, phone, email or business" value="' + esc(memberFilter.q) + '" aria-label="Search members"/>' +
+      '<div id="ins"></div><form class="row" data-form="memberfilter"><input class="grow" name="q" type="search" placeholder="Search name, phone, email or business" value="' + esc(memberFilter.q) + '" aria-label="Search members"/>' +
       sel("status", [["", "Any registration status"]].concat(STATUS_OPTS), memberFilter.status, 'aria-label="Registration status"') +
+      sel("activity", [["", "All members"], ["active", "Active (texted in 30 days)"], ["inactive", "Inactive (30+ days or never)"]], memberFilter.activity, 'aria-label="Activity"') +
       sel("plan", [["", "Any plan"], ["free", "Free"], ["filefirm", "FileFirm"], ["pro", "Pro"]], memberFilter.plan, 'aria-label="Plan"') +
-      '<button class="btn" type="submit">Search</button></form><div id="list" class="section" style="margin-top:18px"><p class="faint">Loading…</p></div>');
+      '<button class="btn" type="submit">Search</button></form><div id="list" class="section" style="margin-top:18px"><p class="faint">Loading…</p></div><div id="ins2"></div>');
+    loadInsights();
     try {
-      var qs = "?q=" + encodeURIComponent(memberFilter.q) + "&status=" + memberFilter.status + "&plan=" + memberFilter.plan;
+      var qs = "?q=" + encodeURIComponent(memberFilter.q) + "&status=" + memberFilter.status + "&plan=" + memberFilter.plan + "&activity=" + memberFilter.activity;
       var d = await api("GET", "/members" + qs);
       if (!d.members.length) { $("#list").innerHTML = '<div class="empty">' + (d.total ? "No members match that search." : "No members yet. They appear here as people sign up.") + "</div>"; return; }
       $("#list").innerHTML = '<p class="faint" style="margin-bottom:8px">Showing ' + d.members.length + " of " + d.total + '</p><div class="tw"><table><thead><tr>' +
-        ["Name", "Phone", "Email", "Joined", "Member for", "Business started", "Registration", "Next due", "Last verified", "Plan", "Subscription"].map(function (h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        ["Name", "Phone", "Email", "Joined", "Member for", "Business started", "Last active", "Setup", "Registration", "Next due", "Last verified", "Plan", "Subscription"].map(function (h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead><tbody>" +
         d.members.map(function (m) {
           return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(m.phone) + '"><td><strong>' + esc(m.first_name || "—") + "</strong>" + (m.business_name ? '<div class="faint">' + esc(m.business_name) + "</div>" : "") + "</td><td>" + esc(m.phone) + "</td><td>" + esc(m.email || "—") +
-            "</td><td>" + fdate(m.created_at) + "</td><td>" + memberFor(m.membership_days) + "</td><td>" + fdate(m.business_start_date) + "</td><td>" + pill(STATUS[m.registration_status] || m.registration_status, STATUS_CLS[m.registration_status]) +
+            "</td><td>" + fdate(m.created_at) + "</td><td>" + memberFor(m.membership_days) + "</td><td>" + fdate(m.business_start_date) + "</td><td>" + lastActive(m.last_active) + "</td><td>" + (m.onboarding_step >= 12 ? pill("Finished", "ok") : pill("Step " + (m.onboarding_step || 0) + " of 12", "warn")) + "</td><td>" + pill(STATUS[m.registration_status] || m.registration_status, STATUS_CLS[m.registration_status]) +
             "</td><td>" + (m.next_due_date ? pill(fdate(m.next_due_date), dueCls(m.next_due_date)) : "—") + "</td><td>" + fdate(m.last_verified_at) + "</td><td>" + esc(PLAN[m.plan] || m.plan || "Free") +
             "</td><td>" + (m.subscription_status ? pill(m.subscription_status, m.subscription_status === "active" || m.subscription_status === "trialing" ? "ok" : "warn") : '<span class="faint">none</span>') + "</td></tr>";
         }).join("") + "</tbody></table></div>";
@@ -273,7 +300,7 @@
         setSession(r.data); location.hash = "#/dashboard"; return route();
       }
       if (kind === "income") { await api("POST", "/income", d); await viewDashboard(); return notify("Income recorded."); }
-      if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "" }; return viewMembers(); }
+      if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "", activity: d.activity || "" }; return viewMembers(); }
       if (kind === "member") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone), d); await viewMember(f.dataset.phone); return notify("Saved."); }
       if (kind === "stripelink") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone) + "/stripe", d); await viewMember(f.dataset.phone); return notify("Stripe customer linked."); }
       if (kind === "followup") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/followups", { note: d.note, due_date: d.due_date || null }); await viewMember(f.dataset.phone); return notify("Follow-up added."); }
