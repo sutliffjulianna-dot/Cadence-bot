@@ -108,7 +108,7 @@
         '<div class="grid">' + tile("Members", m.total, m.new30 + " joined in the last 30 days") + tile("Active in the last 7 days", m.active7, "texted or used the bot") + tile("Active in the last 30 days", m.active30) +
         tile("Paying subscribers", d.stripeConfigured ? payN : "—", d.stripeConfigured ? "active or trialing, from Stripe" : "needs Stripe") +
         tile("Subscription run-rate", d.stripeConfigured && d.pricesSynced ? usd(Math.round(mrr)) + "/mo" : "—", d.stripeConfigured ? (unpriced ? unpriced + " subscriber(s) on a price not synced yet" : "estimate: active subscriptions × price") : "needs Stripe") +
-        tile("Income recorded this month", usd(d.incomeThisMonth), "ads, sponsors, partners and more") + "</div>" +
+        tile("Income recorded this month", usd(d.incomeThisMonth), "ads, sponsors, partners and more") + tile("Founding spots used", d.founding.used + " of " + d.founding.limit, "free access you gave; not counted as revenue") + "</div>" +
         '<div class="two section"><div class="card"><h2>New members by month</h2>' + (months.length ? bars(months, String) : '<div class="empty">No signups yet.</div>') + "</div>" +
         '<div class="card"><h2>Income recorded by month</h2>' + (incRows.length ? bars(incRows, usd) : '<div class="empty">Nothing recorded yet. Add your first entry below.</div>') + "</div></div>" +
         '<div class="two section"><div class="card"><h2>Income by source · last 6 months</h2>' + (typeRows.length ? bars(typeRows, usd) : '<div class="empty">Nothing recorded yet.</div>') + "</div>" +
@@ -194,12 +194,20 @@
         d.members.map(function (m) {
           return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(m.phone) + '"><td><strong>' + esc(m.first_name || "—") + "</strong>" + (m.business_name ? '<div class="faint">' + esc(m.business_name) + "</div>" : "") + "</td><td>" + esc(m.phone) + "</td><td>" + esc(m.email || "—") +
             "</td><td>" + fdate(m.created_at) + "</td><td>" + memberFor(m.membership_days) + "</td><td>" + fdate(m.business_start_date) + "</td><td>" + lastActive(m.last_active) + "</td><td>" + (m.onboarding_step >= 12 ? pill("Finished", "ok") : pill("Step " + (m.onboarding_step || 0) + " of 12", "warn")) + "</td><td>" + pill(STATUS[m.registration_status] || m.registration_status, STATUS_CLS[m.registration_status]) +
-            "</td><td>" + (m.next_due_date ? pill(fdate(m.next_due_date), dueCls(m.next_due_date)) : "—") + "</td><td>" + fdate(m.last_verified_at) + "</td><td>" + esc(PLAN[m.plan] || m.plan || "Free") +
+            "</td><td>" + (m.next_due_date ? pill(fdate(m.next_due_date), dueCls(m.next_due_date)) : "—") + "</td><td>" + fdate(m.last_verified_at) + "</td><td>" + esc(PLAN[m.plan] || m.plan || "Free") + (m.plan_source === "comp" ? " " + pill("Founding", "ok") : "") +
             "</td><td>" + (m.subscription_status ? pill(m.subscription_status, m.subscription_status === "active" || m.subscription_status === "trialing" ? "ok" : "warn") : '<span class="faint">none</span>') + "</td></tr>";
         }).join("") + "</tbody></table></div>";
     } catch (e) { fail(e); }
   }
 
+  function foundingCard(m) {
+    if (m.plan_source === "comp") {
+      return '<div class="card"><h2>Founding access</h2><p>Free FileFirm access that you gave' + (m.comp_until ? " until <strong>" + fdate(m.comp_until) + "</strong>" : ", with no end date") + ". It does not count as revenue.</p>" +
+        (m.comp_note ? '<p class="faint wrap">' + esc(m.comp_note) + "</p>" : "") + '<div style="margin-top:10px"><button class="btn small" type="button" data-act="revokefounding" data-phone="' + esc(m.phone) + '">Remove founding access</button></div></div>';
+    }
+    return '<form class="card" data-form="founding" data-phone="' + esc(m.phone) + '" style="display:grid;gap:10px"><h2>Founding access</h2><p class="faint">Give this member free FileFirm access. It uses one of your limited founding spots; removing it frees the spot.</p>' +
+      '<label class="f">Ends on (optional)<input name="until" type="date"/></label><label class="f">Note (optional)<input name="note" placeholder="Why or who"/></label><div><button class="btn small" type="submit">Give founding access</button></div></form>';
+  }
   async function viewMember(phone) {
     shell("members", '<p class="faint">Loading…</p>');
     try {
@@ -218,7 +226,7 @@
       }).join("") + "</tbody></table></div>" : '<div class="empty">No follow-ups.</div>';
 
       shell("members", '<p><a href="#/members">← All members</a></p><div class="spread"><div><div class="eyebrow">Member</div><h1>' + esc(m.first_name || m.phone) + '</h1><p class="faint">' + esc(m.phone) + (m.email ? " · " + esc(m.email) : "") + "</p></div>" +
-        '<div class="row">' + pill(STATUS[m.registration_status], STATUS_CLS[m.registration_status]) + pill(PLAN[m.plan] || "Free") + "</div></div>" +
+        '<div class="row">' + pill(STATUS[m.registration_status], STATUS_CLS[m.registration_status]) + pill(PLAN[m.plan] || "Free") + (m.plan_source === "comp" ? pill("Founding member", "ok") : "") + "</div></div>" +
         '<div class="two section"><form class="card" data-form="member" data-phone="' + esc(m.phone) + '" style="display:grid;gap:12px"><h2>Record</h2>' +
         '<dl class="kv"><dt>Joined</dt><dd>' + fdate(m.created_at) + ' <span class="faint">— the real signup date; never edited</span></dd><dt>Member for</dt><dd>' + memberFor(m.membership_days) + '</dd><dt>Last verified</dt><dd>' + fdate(m.last_verified_at) + ' <button class="link" type="button" data-act="verify" data-phone="' + esc(m.phone) + '">Mark verified today</button></dd></dl>' +
         field("first_name", "First name", "text", m.first_name) + field("email", "Email", "email", m.email) + field("business_name", "Business name", "text", m.business_name) +
@@ -227,7 +235,7 @@
         '<label class="f">Registration status' + sel("registration_status", STATUS_OPTS, m.registration_status) + "</label>" +
         '<label class="f">Your notes<textarea name="admin_notes">' + esc(m.admin_notes || "") + '</textarea></label><div><button class="btn" type="submit">Save changes</button></div></form>' +
 
-        '<div style="display:grid;gap:18px;align-content:start"><div class="card"><h2>Billing</h2><dl class="kv"><dt>Plan</dt><dd>' + esc(PLAN[m.plan] || "Free") + "</dd><dt>Subscription</dt><dd>" + esc(m.subscription_status || "none") + (m.cancel_at_period_end ? " (ends at period end)" : "") + "</dd><dt>Stripe price</dt><dd>" + esc(m.price_id || "—") + "</dd><dt>Current period ends</dt><dd>" + fdate(m.current_period_end) + "</dd></dl>" +
+        '<div style="display:grid;gap:18px;align-content:start">' + foundingCard(m) + '<div class="card"><h2>Billing</h2><dl class="kv"><dt>Plan</dt><dd>' + esc(PLAN[m.plan] || "Free") + "</dd><dt>Subscription</dt><dd>" + esc(m.subscription_status || "none") + (m.cancel_at_period_end ? " (ends at period end)" : "") + "</dd><dt>Stripe price</dt><dd>" + esc(m.price_id || "—") + "</dd><dt>Current period ends</dt><dd>" + fdate(m.current_period_end) + "</dd></dl>" +
         '<form class="row" data-form="stripelink" data-phone="' + esc(m.phone) + '" style="margin-top:12px"><input class="grow" name="stripe_customer_id" placeholder="Stripe customer id (cus_…)" value="' + esc(m.stripe_customer_id || "") + '" aria-label="Stripe customer id"/><button class="btn small" type="submit">Link</button></form></div>' +
         '<div class="card"><h2>Referrals</h2><p class="faint">Their personal link — a signup through it is recorded here, but never counts as a reward on its own.</p><div class="row" style="margin:8px 0 14px"><input class="grow" readonly value="' + esc(link) + '" aria-label="Referral link"/><button class="btn small" data-act="copy" data-text="' + esc(link) + '">Copy</button></div>' +
         "<h3>Invited by</h3><p>" + (d.invitedBy ? '<a href="#/members/' + encodeURIComponent(d.invitedBy.inviter_phone) + '">' + esc(d.invitedBy.first_name || d.invitedBy.inviter_phone) + "</a> " + pill(d.invitedBy.source === "manual" ? "Added by you" : "Referral link") : '<span class="faint">No one on record.</span>') + "</p>" +
@@ -334,6 +342,7 @@
       if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "", activity: d.activity || "" }; return viewMembers(); }
       if (kind === "member") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone), d); await viewMember(f.dataset.phone); return notify("Saved."); }
       if (kind === "stripelink") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone) + "/stripe", d); await viewMember(f.dataset.phone); return notify("Stripe customer linked."); }
+      if (kind === "founding") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/founding", { until: d.until || null, note: d.note || null }); await viewMember(f.dataset.phone); return notify("Founding access given."); }
       if (kind === "followup") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/followups", { note: d.note, due_date: d.due_date || null }); await viewMember(f.dataset.phone); return notify("Follow-up added."); }
       if (kind === "invitedby") { await api("POST", "/referrals", { inviter_phone: d.inviter_phone, invitee_phone: f.dataset.invitee, note: d.note, replace: true }); await viewMember(f.dataset.invitee); return notify("Referral recorded."); }
       if (kind === "newref") { await api("POST", "/referrals", d); await viewReferrals(); return notify("Referral added."); }
@@ -361,6 +370,7 @@
       if (a === "signout") { setSession(null); return renderLogin(); }
       if (a === "delincome") { if (!confirm("Remove this income entry?")) return; await api("DELETE", "/income/" + el.dataset.id); await viewDashboard(); return notify("Removed."); }
       if (a === "open") { location.hash = "#/members/" + encodeURIComponent(el.dataset.phone); return; }
+      if (a === "revokefounding") { if (!confirm("Remove founding access? They go back to the free plan.")) return; await api("DELETE", "/members/" + encodeURIComponent(el.dataset.phone) + "/founding"); await viewMember(el.dataset.phone); return notify("Founding access removed."); }
       if (a === "verify") { await api("PATCH", "/members/" + encodeURIComponent(el.dataset.phone), { verify: true }); await viewMember(el.dataset.phone); return notify("Marked verified today."); }
       if (a === "copy") { try { await navigator.clipboard.writeText(el.dataset.text); notify("Copied."); } catch (e) { notify("Select the text and copy it manually.", "bad"); } return; }
       if (a === "delref") { if (!confirm("Remove this referral? Any rewards attached to it are removed too.")) return; await api("DELETE", "/referrals/" + el.dataset.id); await viewReferrals(); return notify("Removed."); }
