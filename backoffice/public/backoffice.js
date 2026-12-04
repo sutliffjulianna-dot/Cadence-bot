@@ -61,11 +61,12 @@
 
   /* ───────── shell ───────── */
   var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["members", "Members"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
+  var FOLDER = '<svg viewBox="0 0 32 32" aria-hidden="true"><path class="fb" d="M3 9a3 3 0 0 1 3-3h6.5l3 3H26a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path class="ff" d="M3 14a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" opacity=".85"/></svg>';
   function shell(active, body) {
-    app.innerHTML = '<div class="top"><div class="bar"><div class="brand">FileFirm <small>Back Office · admin only</small></div>' +
-      '<div class="who"><span>' + esc(session.email || "") + '</span><button class="btn ghost small" style="color:var(--cream);border-color:rgba(156,183,217,.5)" data-act="signout">Sign out</button></div></div>' +
-      '<nav class="tabs" aria-label="Sections">' + TABS.map(function (t) { return '<a class="tab" href="#/' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : "") + ">" + t[1] + "</a>"; }).join("") +
-      '</nav><main class="sheet" id="sheet"><div id="note" aria-live="polite"></div>' + body + "</main></div>";
+    app.innerHTML = '<div class="shell"><aside class="side"><div class="brand">FileFirm<small>Back Office</small></div>' +
+      '<nav class="tabs" aria-label="Sections">' + TABS.map(function (t) { return '<a class="tab" href="#/' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : "") + ">" + FOLDER + "<span>" + t[1] + "</span></a>"; }).join("") +
+      '</nav><div class="who"><span>' + esc(session.email || "") + '</span><button class="btn ghost small" data-act="signout">Sign out</button></div></aside>' +
+      '<main class="main"><div class="sheet" id="sheet"><div id="note" aria-live="polite"></div>' + body + "</div></main></div>";
   }
 
   function renderLogin(msg) {
