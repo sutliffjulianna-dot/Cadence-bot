@@ -32,7 +32,7 @@ class HttpError extends Error { constructor(status, message) { super(message); t
 const bad = (m) => new HttpError(400, m);
 
 function createBackOffice(opts) {
-  const { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret } = opts;
+  const { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret, sendSms } = opts;
   const FOUNDING_LIMIT = Number.isInteger(opts.foundingLimit) && opts.foundingLimit > 0 ? opts.foundingLimit : 20;
   const router = express.Router();
   const configured = !!(pool && verifyToken);
@@ -141,6 +141,7 @@ function createBackOffice(opts) {
     if (status && !STATUSES.includes(status)) throw bad("Unknown registration status");
     await c.query("select ff_expire_comps()");
     const act = textOrNull(req.query.activity);
+    const founders = req.query.founder === "1";
     if (act && !['active', 'inactive'].includes(act)) throw bad('activity must be active or inactive');
     const lim = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
     const r = await c.query(`
@@ -153,11 +154,19 @@ function createBackOffice(opts) {
         and ($3::text is null or m.plan = $3)
         and ($5::text is null or ($5 = 'active' and m.last_active >= now() - interval '30 days')
              or ($5 = 'inactive' and (m.last_active is null or m.last_active < now() - interval '30 days')))
+        and (not $6::boolean or m.plan_source = 'comp')
       order by m.last_active desc nulls last, m.created_at desc nulls last limit $4`,
-      [q ? `%${q}%` : null, status, plan, lim, act]);
+      [q ? `%${q}%` : null, status, plan, lim, act, founders]);
     const total = (await c.query("select count(*)::int n from members")).rows[0].n;
     return { total, members: r.rows };
   });
+
+  // The note a founding member receives. States the real limit and any end date; makes no promise beyond what was granted.
+  const founderText = (m) => {
+    const name = (m.first_name || "").trim();
+    const until = m.comp_until ? new Date(m.comp_until + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : null;
+    return `Hi${name ? " " + name : ""}, it's Cadence from FileFirm. Good news: you're one of our first ${FOUNDING_LIMIT} founding members, so FileFirm is free for you${until ? " through " + until : ""}, with no payment needed. Founding spots are limited to the first ${FOUNDING_LIMIT} members, and I'm so glad you're one of them. Reply HELP any time.`;
+  };
 
   // Founding members: complimentary FileFirm access that you grant by hand, capped, and never counted as revenue.
   api("post", "/members/:phone/founding", async (req, res, c, user) => {
@@ -177,6 +186,20 @@ function createBackOffice(opts) {
     await c.query(`update members set plan = 'filefirm', plan_source = 'comp', comp_until = $2, comp_note = $3, comp_granted_at = coalesce(comp_granted_at, now()) where phone = $1`,
       [phone, until, textOrNull(b.note)]);
     await audit(c, user, "founding.grant", phone, { until });
+    return { ok: true };
+  });
+  api("post", "/members/:phone/founding/message", async (req, res, c, user) => {
+    if (!sendSms) throw new HttpError(503, "Texting is not set up on the server (Twilio settings are missing).");
+    const phone = phoneOr400(req.params.phone, "phone");
+    const m = (await c.query(`select ${MEMBER_COLS}, coalesce((to_jsonb(m)->>'opted_out')::boolean, false) as opted_out from members m where m.phone = $1`, [phone])).rows[0];
+    if (!m) throw new HttpError(404, "No such member.");
+    if (m.plan_source !== "comp") throw new HttpError(409, "This member is not a founding member.");
+    if (m.opted_out) throw new HttpError(409, "This member has opted out of texts (STOP), so no message was sent.");
+    const prior = (await c.query("select max(at) as at from admin_audit where action = 'founding.message' and target = $1", [phone])).rows[0].at;
+    if (prior && !(req.body && req.body.again)) throw new HttpError(409, "This member was already sent the founder message.");
+    try { await sendSms(phone, founderText(m)); }
+    catch (e) { throw new HttpError(502, "The text could not be sent: " + String(e.message || e).slice(0, 160)); }
+    await audit(c, user, "founding.message", phone, null);
     return { ok: true };
   });
   api("delete", "/members/:phone/founding", async (req, res, c, user) => {
@@ -272,7 +295,8 @@ function createBackOffice(opts) {
     const invitedBy = (await c.query(`select r.id as referral_id, r.inviter_phone, r.source, r.note, p.first_name from referrals r join members p on p.phone = r.inviter_phone where r.invitee_phone = $1`, [phone])).rows[0] || null;
     const followups = (await c.query(`select id, kind, status, to_char(due_date,'YYYY-MM-DD') as due_date, note, created_at, completed_at from registration_followups where member_phone = $1 order by (status in ('done','dismissed')), due_date nulls last, created_at desc`, [phone])).rows;
     const documents = (await c.query("select count(*)::int n from documents where member_phone = $1", [phone])).rows[0].n;
-    return { member: m, invitees, invitedBy, followups, documents };
+    const sent = (await c.query("select max(at) as at from admin_audit where action = 'founding.message' and target = $1", [phone])).rows[0].at;
+    return { member: m, invitees, invitedBy, followups, documents, founderMessage: m.plan_source === "comp" ? founderText(m) : null, founderMessageSentAt: sent || null, canText: !!sendSms };
   });
 
   api("patch", "/members/:phone", async (req, res, c, user) => {
@@ -593,7 +617,12 @@ function optionsFromEnv(env = process.env) {
   }
   let stripe = null;
   if (env.STRIPE_SECRET_KEY || env.STRIPE_WEBHOOK_SECRET) stripe = require("stripe")(env.STRIPE_SECRET_KEY || "sk_not_set");
-  return { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null };
+  let sendSms = null;
+  if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER) {
+    const twilio = require("twilio");
+    sendSms = (to, body) => twilio(env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN).messages.create({ body, from: env.TWILIO_PHONE_NUMBER, to });
+  }
+  return { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null, sendSms };
 }
 
 module.exports = { createBackOffice, mountBackOffice, optionsFromEnv };
