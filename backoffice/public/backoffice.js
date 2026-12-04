@@ -60,7 +60,7 @@
   var fail = function (e) { if (e.message !== "signed out") notify(e.message, "bad"); };
 
   /* ───────── shell ───────── */
-  var TABS = [["dashboard", "Dashboard"], ["members", "Members"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
+  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["members", "Members"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
   function shell(active, body) {
     app.innerHTML = '<div class="top"><div class="bar"><div class="brand">FileFirm <small>Back Office · admin only</small></div>' +
       '<div class="who"><span>' + esc(session.email || "") + '</span><button class="btn ghost small" style="color:var(--cream);border-color:rgba(156,183,217,.5)" data-act="signout">Sign out</button></div></div>' +
@@ -143,6 +143,37 @@
         '<div class="card" style="margin-top:14px"><h3>Do people keep coming back? (by month they joined)</h3>' + (d.cohorts.length ? '<div class="tw"><table><thead><tr><th>Joined</th><th>Members</th><th>Active in last 30 days</th><th>Share</th></tr></thead><tbody>' + d.cohorts.map(function (r) { return "<tr><td>" + monthLabel(r.month) + "</td><td>" + r.joined + "</td><td>" + r.still_active + "</td><td>" + pct(r.still_active, r.joined) + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="empty">No members yet.</div>') + "</div>" +
         (d.quietPaying.length ? '<div class="card" style="margin-top:14px"><h3>Paying but quiet for 30+ days</h3><div class="tw"><table><tbody>' + d.quietPaying.map(function (r) { return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(r.phone) + '"><td>' + esc(r.first_name || r.phone) + '</td><td>' + esc(PLAN[r.plan] || r.plan) + "</td><td>" + lastActive(r.last_active) + "</td></tr>"; }).join("") + "</tbody></table></div></div>" : "") +
         "</details>";
+    } catch (e) { fail(e); }
+  }
+
+
+  async function viewRetention() {
+    shell("retention", '<div class="eyebrow">Are people staying?</div><h1>Retention</h1><p class="lede">Five checks that show where you are losing members, so you can act early. Anything that needs history says so rather than guessing.</p><div id="r"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/retention"), q = d.quiet, sb = d.subscriptions;
+      var started = d.funnel[0] ? d.funnel[0].n : 0;
+      var worst = null; for (var i = 1; i < d.funnel.length; i++) { var drop = d.funnel[i - 1].n - d.funnel[i].n; if (!worst || drop > worst.drop) worst = { drop: drop, from: d.funnel[i - 1].step, to: d.funnel[i].step }; }
+      var since = d.activityTrackedSince ? fdate(d.activityTrackedSince) : null;
+      var box = function (n, title, ask, body) { return '<div class="card" style="margin-bottom:16px"><div class="eyebrow">Check ' + n + '</div><h2>' + title + '</h2><p class="faint" style="margin:2px 0 12px">' + ask + "</p>" + body + "</div>"; };
+      var people = function (rows, cols) { return '<div class="tw"><table><tbody>' + rows.map(function (r) { return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(r.phone) + '"><td><strong>' + esc(r.first_name || r.phone) + "</strong></td>" + cols(r) + "</tr>"; }).join("") + "</tbody></table></div>"; };
+      var c1 = started ? bars(d.funnel.map(function (f) { return { label: "Q" + f.step, v: f.n }; }), String) + '<p style="margin-top:10px">' + (worst && worst.drop > 0 ? "Biggest drop-off: between question " + worst.from + " and " + worst.to + " (" + worst.drop + " " + (worst.drop === 1 ? "person" : "people") + " stopped there). " : "") + esc(d.funnel[11].n) + " of " + esc(started) + " finished all 12.</p>" : '<div class="empty">No one has started setup yet.</div>';
+      var c2 = '<div class="grid">' + tile("Quiet 14+ days", q.d14, "of those who finished setup") + tile("Quiet 30+ days", q.d30) + tile("Quiet 60+ days", q.d60) + "</div>" +
+        '<h3 style="margin-top:14px">Slipping away now (14–30 days quiet) — worth a personal nudge</h3>' + (d.goingQuiet.length ? people(d.goingQuiet, function (r) { return "<td>" + esc(PLAN[r.plan] || "Free") + "</td><td>" + lastActive(r.last_active) + "</td>"; }) : '<div class="empty">No one is in this window right now.</div>');
+      var c3 = '<div class="grid">' + tile("Opted out (STOP) now", d.optedOut, pct(d.optedOut, d.total) + " of all members") + "</div>" +
+        (since ? '<h3 style="margin-top:14px">STOP and START by month <span class="faint">(counted since ' + esc(since) + ")</span></h3>" + (d.optMonths.length ? '<div class="tw"><table><thead><tr><th>Month</th><th>Said STOP</th><th>Came back (START)</th></tr></thead><tbody>' + d.optMonths.map(function (r) { return "<tr><td>" + monthLabel(r.month) + "</td><td>" + r.stops + "</td><td>" + r.starts + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="empty">No STOP or START since tracking began.</div>') : '<p class="faint" style="margin-top:10px">Month-by-month history starts once activity tracking is switched on (it needs the activity-log SQL file). The current total above is accurate now.</p>');
+      var hasSubs = sb.active + sb.scheduled_to_cancel + sb.payment_trouble + sb.canceled > 0;
+      var c4 = hasSubs ? '<div class="grid">' + tile("Active subscribers", sb.active) + tile("Set to cancel", sb.scheduled_to_cancel, "will end at period end") + tile("Payment trouble", sb.payment_trouble, "past due or unpaid") + tile("Canceled", sb.canceled) + "</div>" +
+        (d.cancelMonths.length ? '<h3 style="margin-top:14px">Cancellations by month</h3><div class="tw"><table><tbody>' + d.cancelMonths.map(function (r) { return "<tr><td>" + monthLabel(r.month) + "</td><td>" + r.n + "</td></tr>"; }).join("") + "</tbody></table></div>" : "") +
+        (d.atRisk.length ? '<h3 style="margin-top:14px">Most at risk — reach out first</h3>' + people(d.atRisk, function (r) { return "<td>" + esc(PLAN[r.plan] || r.plan) + "</td><td>" + pill(r.cancel_at_period_end ? "Set to cancel" : r.subscription_status, "warn") + "</td><td>" + (r.current_period_end ? "period ends " + fdate(r.current_period_end) : "") + "</td>"; }) : "")
+        : '<div class="empty">No paid subscriptions yet, so there is nothing to cancel. This fills in once Stripe is connected and people subscribe.</div>';
+      var cb = d.comeBack;
+      var c5 = cb.eligible ? '<div class="grid">' + tile("Came back after week one", pct(cb.returned, cb.eligible), cb.returned + " of " + cb.eligible + " members who joined after tracking began and are 2+ weeks in") + "</div>"
+        : '<div class="notice">' + (since ? "Tracking began " + esc(since) + ". The first answer appears once someone who joined after that day has been a member for 2 weeks." : "Activity tracking is not switched on yet, so there is no history to judge from. Run the activity-log SQL file, and the bot will start recording from the next text.") + "</div>";
+      $("#r").innerHTML = box(1, "Where do people give up during setup?", "Each bar is how many people reached that question. A big step down means that question is losing people.", c1) +
+        box(2, "Who has gone quiet?", "Members who finished setup, then stopped texting.", c2) +
+        box(3, "Who is opting out?", "People who replied STOP. They can no longer be reached by text.", c3) +
+        box(4, "Are paying members cancelling?", "Subscribers at risk of leaving, from Stripe.", c4) +
+        box(5, "Do people come back after their first week?", "The clearest sign that FileFirm is useful beyond the signup.", c5);
     } catch (e) { fail(e); }
   }
 
@@ -282,7 +313,7 @@
     var h = (location.hash || "#/dashboard").replace(/^#\//, "").split("/");
     var key = h[0];
     if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
-    ({ dashboard: viewDashboard, members: viewMembers, followups: viewFollowups, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
+    ({ dashboard: viewDashboard, retention: viewRetention, members: viewMembers, followups: viewFollowups, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
   }
   window.addEventListener("hashchange", route);
 

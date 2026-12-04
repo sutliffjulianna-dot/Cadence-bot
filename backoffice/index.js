@@ -180,6 +180,52 @@ function createBackOffice(opts) {
       from members where last_active < now() - interval '30 days' and coalesce(plan,'free') <> 'free' order by last_active limit 10`);
     return { totals: t, source, states, entity, plan, registration: reg, stuckSteps: stuck, cohorts, quietPaying: quiet };
   });
+  // Five retention checks: where setup is abandoned, who is going quiet, STOP opt-outs, paid cancellations, and
+  // whether people come back after their first week. The STOP-by-month and come-back checks only have data from the
+  // day the activity log was switched on, and say so instead of guessing.
+  api("get", "/retention", async (req, res, c) => {
+    const one = async (sql, args) => (await c.query(sql, args)).rows;
+    const total = (await one("select count(*)::int n from members"))[0].n;
+    // 1. Setup funnel: how many reached each of the 12 questions.
+    const reached = await one("select s::int as step, (select count(*)::int from members where coalesce(onboarding_step,0) >= s) as n from generate_series(1,12) s order by 1");
+    // 2. Going quiet: finished setup, then stopped texting.
+    const quietCounts = (await one(`select
+        count(*) filter (where last_active < now() - interval '14 days')::int d14,
+        count(*) filter (where last_active < now() - interval '30 days')::int d30,
+        count(*) filter (where last_active < now() - interval '60 days')::int d60,
+        count(*) filter (where last_active is null)::int never
+      from members where onboarding_step >= 12`))[0];
+    const goingQuiet = await one(`select phone, first_name, business_name, last_active, plan from members
+      where onboarding_step >= 12 and last_active < now() - interval '14 days' and last_active >= now() - interval '30 days'
+      order by last_active limit 15`);
+    // 3. STOP opt-outs.
+    const optedOut = (await one("select count(*)::int n from members where (to_jsonb(members)->>'opted_out')::boolean is true"))[0].n;
+    const tracked = (await one("select min(at) as since, count(*)::int n from member_activity"))[0];
+    const optMonths = await one(`select to_char(date_trunc('month', at),'YYYY-MM') as month,
+        count(*) filter (where kind='opt_out')::int stops, count(*) filter (where kind='opt_in')::int starts
+      from member_activity where kind in ('opt_out','opt_in') group by 1 order by 1 desc limit 6`);
+    // 4. Paid cancellations and at-risk subscriptions.
+    const subs = (await one(`select
+        count(*) filter (where subscription_status in ('active','trialing') and cancel_at_period_end)::int scheduled_to_cancel,
+        count(*) filter (where subscription_status in ('past_due','unpaid'))::int payment_trouble,
+        count(*) filter (where subscription_status = 'canceled')::int canceled,
+        count(*) filter (where subscription_status in ('active','trialing'))::int active
+      from members`))[0];
+    const cancelMonths = await one(`select to_char(date_trunc('month', received_at),'YYYY-MM') as month, count(*)::int n
+      from stripe_events where type = 'customer.subscription.deleted' and status = 'applied' group by 1 order by 1 desc limit 6`);
+    const atRisk = await one(`select phone, first_name, plan, subscription_status, cancel_at_period_end, current_period_end from members
+      where (subscription_status in ('active','trialing') and cancel_at_period_end) or subscription_status in ('past_due','unpaid')
+      order by current_period_end nulls last limit 15`);
+    // 5. Do people come back after their first week? Only members who joined after the log was switched on can be judged.
+    let back = { eligible: 0, returned: 0 };
+    if (tracked.since) {
+      back = (await one(`select count(*)::int eligible,
+          count(*) filter (where exists (select 1 from member_activity a where a.phone = m.phone and a.kind = 'inbound' and a.at >= m.created_at + interval '7 days'))::int returned
+        from members m where m.created_at >= $1 and m.created_at <= now() - interval '14 days'`, [tracked.since]))[0];
+    }
+    return { total, funnel: reached, quiet: quietCounts, goingQuiet, optedOut, activityTrackedSince: tracked.since, activityRows: tracked.n, optMonths,
+      subscriptions: subs, cancelMonths, atRisk, comeBack: back };
+  });
   api("get", "/members/:phone", async (req, res, c) => {
     const phone = phoneOr400(req.params.phone, "phone");
     const m = (await c.query(`select ${MEMBER_COLS} from members m where m.phone = $1`, [phone])).rows[0];
