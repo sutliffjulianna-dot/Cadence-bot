@@ -870,8 +870,50 @@ app.get("/guides", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "guides.html"));
 });
 
+// Per-state guide pages: same page, but title/description/canonical/heading are written for that state so search
+// engines (and link previews) see a distinct page for each of the 50 state guides.
+const SITE = "https://getfilefirm.com";
+const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+let guideCache = null;
+function loadGuides() {
+  if (guideCache) return guideCache;
+  const html = require("fs").readFileSync(path.join(__dirname, "public", "guides.html"), "utf8");
+  const a = html.indexOf("const guides = {"), b = html.indexOf("\n};", a);
+  const data = require("vm").runInNewContext("(" + html.slice(a + "const guides = ".length, b + 2) + ")");
+  return (guideCache = { html, data });
+}
 app.get("/guides/:state", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "guides.html"));
+  let g;
+  try { g = loadGuides(); } catch (e) { console.error("[guides] could not read state data:", e.message); return res.sendFile(path.join(__dirname, "public", "guides.html")); }
+  const slug = String(req.params.state || "").toLowerCase();
+  const st = Object.prototype.hasOwnProperty.call(g.data, slug) ? g.data[slug] : null;
+  if (!st) return res.redirect(302, "/guides");
+  const title = `${st.name} LLC Annual Report: Deadline, Fee & How to File | FileFirm`;
+  const desc = `${st.name} annual report deadline: ${st.deadline}. Fee: ${st.fee}. Step-by-step filing guide, the official state portal link, and free text reminders before it is due.`;
+  const url = `${SITE}/guides/${slug}`;
+  let h = g.html;
+  h = h.replace(/<title>[\s\S]*?<\/title>/, `<title>${escHtml(title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*"\/?>/, `<meta name="description" content="${escHtml(desc)}"/>`)
+    .replace(/<link rel="canonical" href="[^"]*"\/?>/, `<link rel="canonical" href="${url}"/>`)
+    .replace(/<meta property="og:title" content="[^"]*"\/?>/, `<meta property="og:title" content="${escHtml(title)}"/>`)
+    .replace(/<meta property="og:description" content="[^"]*"\/?>/, `<meta property="og:description" content="${escHtml(desc)}"/>`)
+    .replace(/<meta property="og:url" content="[^"]*"\/?>/, `<meta property="og:url" content="${url}"/>`)
+    .replace(/<meta name="twitter:title" content="[^"]*"\/?>/, `<meta name="twitter:title" content="${escHtml(title)}"/>`)
+    .replace(/<meta name="twitter:description" content="[^"]*"\/?>/, `<meta name="twitter:description" content="${escHtml(desc)}"/>`)
+    .replace("<h1>State Business Filing &amp; Tax Guides</h1>", `<h1>${escHtml(st.name)} Business Annual Report &amp; Tax Guide</h1>`);
+  res.type("html").send(h);
+});
+
+// ── Search engine files ──────────────────────────────────────────────────
+app.get("/robots.txt", (req, res) => {
+  res.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /backoffice/\nDisallow: /api/\nDisallow: /webhooks/\n\nSitemap: ${SITE}/sitemap.xml\n`);
+});
+app.get("/sitemap.xml", (req, res) => {
+  let slugs = [];
+  try { slugs = Object.keys(loadGuides().data); } catch (e) { /* sitemap still lists the main pages */ }
+  const urls = ["/", "/guides", "/ein.html", ...slugs.map((x) => "/guides/" + x)];
+  res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    urls.map((u) => `  <url><loc>${SITE}${u}</loc></url>`).join("\n") + `\n</urlset>\n`);
 });
 
 // ── Health check ─────────────────────────────────────────────────────────
