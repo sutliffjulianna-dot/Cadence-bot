@@ -26,13 +26,14 @@ const MEMBER_COLS = `
   m.registration_status, to_char(m.next_due_date,'YYYY-MM-DD') as next_due_date, m.last_verified_at,
   m.plan, m.subscription_status, m.price_id, m.current_period_end, m.cancel_at_period_end,
   m.stripe_customer_id, m.referral_code, m.admin_notes, m.signup_source,
-  m.last_active, m.onboarding_step`;
+  m.last_active, m.onboarding_step, m.plan_source, to_char(m.comp_until,'YYYY-MM-DD') as comp_until, m.comp_note`;
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const bad = (m) => new HttpError(400, m);
 
 function createBackOffice(opts) {
   const { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret } = opts;
+  const FOUNDING_LIMIT = Number.isInteger(opts.foundingLimit) && opts.foundingLimit > 0 ? opts.foundingLimit : 20;
   const router = express.Router();
   const configured = !!(pool && verifyToken);
 
@@ -138,6 +139,7 @@ function createBackOffice(opts) {
   api("get", "/members", async (req, res, c) => {
     const q = textOrNull(req.query.q), status = textOrNull(req.query.status), plan = textOrNull(req.query.plan);
     if (status && !STATUSES.includes(status)) throw bad("Unknown registration status");
+    await c.query("select ff_expire_comps()");
     const act = textOrNull(req.query.activity);
     if (act && !['active', 'inactive'].includes(act)) throw bad('activity must be active or inactive');
     const lim = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
@@ -155,6 +157,35 @@ function createBackOffice(opts) {
       [q ? `%${q}%` : null, status, plan, lim, act]);
     const total = (await c.query("select count(*)::int n from members")).rows[0].n;
     return { total, members: r.rows };
+  });
+
+  // Founding members: complimentary FileFirm access that you grant by hand, capped, and never counted as revenue.
+  api("post", "/members/:phone/founding", async (req, res, c, user) => {
+    await c.query("select ff_expire_comps()");
+    const phone = phoneOr400(req.params.phone, "phone");
+    const m = (await c.query("select phone, plan_source, subscription_status from members where phone = $1", [phone])).rows[0];
+    if (!m) throw new HttpError(404, "No such member.");
+    if (["active", "trialing"].includes(m.subscription_status)) throw new HttpError(409, "This member already pays for a plan, so there is nothing to give.");
+    const b = req.body || {};
+    const until = b.until ? asDate(b.until, "until") : null;
+    if (b.until && !until) throw bad("Pick a valid end date, or leave it blank for no end date.");
+    if (until && until <= new Date().toISOString().slice(0, 10)) throw bad("The end date must be in the future.");
+    if (m.plan_source !== "comp") {
+      const used = (await c.query("select count(*)::int n from members where plan_source = 'comp'")).rows[0].n;
+      if (used >= FOUNDING_LIMIT) throw new HttpError(409, `All ${FOUNDING_LIMIT} founding spots are in use.`);
+    }
+    await c.query(`update members set plan = 'filefirm', plan_source = 'comp', comp_until = $2, comp_note = $3, comp_granted_at = coalesce(comp_granted_at, now()) where phone = $1`,
+      [phone, until, textOrNull(b.note)]);
+    await audit(c, user, "founding.grant", phone, { until });
+    return { ok: true };
+  });
+  api("delete", "/members/:phone/founding", async (req, res, c, user) => {
+    const phone = phoneOr400(req.params.phone, "phone");
+    const r = await c.query(`update members set plan = 'free', plan_source = 'stripe', comp_until = null, comp_note = null, comp_granted_at = null
+      where phone = $1 and plan_source = 'comp' returning phone`, [phone]);
+    if (!r.rows.length) throw new HttpError(404, "This member does not have founding access.");
+    await audit(c, user, "founding.revoke", phone, null);
+    return { ok: true };
   });
 
   // Member activity and mix. Active = texted the bot in the last 30 days; Inactive = longer ago, or never.
@@ -227,6 +258,7 @@ function createBackOffice(opts) {
       subscriptions: subs, cancelMonths, atRisk, comeBack: back };
   });
   api("get", "/members/:phone", async (req, res, c) => {
+    await c.query("select ff_expire_comps()");
     const phone = phoneOr400(req.params.phone, "phone");
     const m = (await c.query(`select ${MEMBER_COLS} from members m where m.phone = $1`, [phone])).rows[0];
     if (!m) throw new HttpError(404, "No such member.");
@@ -393,6 +425,7 @@ function createBackOffice(opts) {
   /* ───────── revenue: members, subscription run-rate (from Stripe) and income you record by hand ───────── */
   const INCOME_TYPES = ["ads", "sponsor", "partner", "affiliate", "services", "other"];
   api("get", "/revenue", async (req, res, c) => {
+    await c.query("select ff_expire_comps()");
     const months = 6;
     const m = (await c.query(`select count(*)::int total,
         count(*) filter (where created_at >= now() - interval '30 days')::int new30,
@@ -413,7 +446,8 @@ function createBackOffice(opts) {
         where entry_date >= date_trunc('month', now())::date - interval '${months - 1} months' group by 1, 2 order by 1`)).rows;
     const thisMonth = (await c.query("select coalesce(sum(amount_cents),0)::int cents from income_entries where date_trunc('month', entry_date) = date_trunc('month', now())")).rows[0].cents;
     const entries = (await c.query("select id, entry_date::text as entry_date, amount_cents, source_type, source_name, note from income_entries order by entry_date desc, created_at desc limit 50")).rows;
-    return { members: m, signups, subscriptions: subs, stripeConfigured: !!stripe && !!stripeWebhookSecret, pricesSynced: priced, incomeByType: byType, incomeByMonth: byMonth, incomeThisMonth: thisMonth, entries };
+    const founding = (await c.query("select count(*)::int used from members where plan_source = 'comp'")).rows[0].used;
+    return { founding: { used: founding, limit: FOUNDING_LIMIT }, members: m, signups, subscriptions: subs, stripeConfigured: !!stripe && !!stripeWebhookSecret, pricesSynced: priced, incomeByType: byType, incomeByMonth: byMonth, incomeThisMonth: thisMonth, entries };
   });
   api("post", "/income", async (req, res, c, user) => {
     const b = req.body || {};

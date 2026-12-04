@@ -57,9 +57,10 @@ async function applyEvent(db, event, { stripe } = {}) {
     await db.query(
       `update members set stripe_customer_id = $2, stripe_subscription_id = $3, price_id = $4,
               subscription_status = $5, current_period_end = $6, cancel_at_period_end = $7,
-              plan = coalesce($8, plan)
+              plan = case when plan_source = 'comp' and $9::boolean then plan else coalesce($8, plan) end,
+              plan_source = case when plan_source = 'comp' and $8 is not null and $8 <> 'free' then 'stripe' else plan_source end
         where phone = $1`,
-      [phone, obj.customer, obj.id, priceId, status, periodEnd(obj), !!obj.cancel_at_period_end, plan]);
+      [phone, obj.customer, obj.id, priceId, status, periodEnd(obj), !!obj.cancel_at_period_end, plan, BAD_STATUSES.has(status)]);
     return { status: "applied", member_phone: phone, detail: `status ${status}${plan ? ", plan " + plan : ""}${note}` };
   }
 
