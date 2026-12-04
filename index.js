@@ -77,6 +77,15 @@ async function getUser(phone) {
   return newUser;
 }
 
+// Records one row per inbound text so retention can be measured later. Never blocks or breaks the SMS flow.
+function logActivity(phone, kind) {
+  try {
+    Promise.resolve(supabase.from("member_activity").insert({ phone, kind }))
+      .then((r) => { if (r && r.error && !/member_activity/.test(r.error.message || "")) console.error("[activity]", r.error.message); })
+      .catch(() => {});
+  } catch (_) {}
+}
+
 // ── Save user to Supabase ────────────────────────────────────────────────
 async function saveUser(user) {
   sessionCache[user.phone] = user;
@@ -323,6 +332,7 @@ app.post("/sms", async (req, res) => {
   const input = body.toLowerCase();
 
   console.log(`[sms-in] from=${from} body="${body.substring(0,80)}"`);
+  logActivity(from, "inbound");
 
 
   // Handle MMS (photo) — receipt or mail capture
@@ -434,11 +444,13 @@ app.post("/sms", async (req, res) => {
   // ── Global keywords (work at any step) ──────────────────────────────
   if (input === "stop") {
     await supabase.from("members").update({ opted_out: true }).eq("phone", from);
+    logActivity(from, "opt_out");
     return reply(res, "You've been unsubscribed from Cadence / FileFirm messages. Reply START anytime to come back — no hard feelings. 🤝");
   }
 
   if (input === "start" || input === "unstop") {
     await supabase.from("members").update({ opted_out: false }).eq("phone", from);
+    logActivity(from, "opt_in");
     return reply(res, `Welcome back! It's Cadence — good to hear from you. Reply HELP to see what I can do, or STATUS to check where your business stands. 🤝`);
   }
 

@@ -60,7 +60,7 @@
   var fail = function (e) { if (e.message !== "signed out") notify(e.message, "bad"); };
 
   /* ───────── shell ───────── */
-  var TABS = [["members", "Members"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
+  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["members", "Members"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
   function shell(active, body) {
     app.innerHTML = '<div class="top"><div class="bar"><div class="brand">FileFirm <small>Back Office · admin only</small></div>' +
       '<div class="who"><span>' + esc(session.email || "") + '</span><button class="btn ghost small" style="color:var(--cream);border-color:rgba(156,183,217,.5)" data-act="signout">Sign out</button></div></div>' +
@@ -77,23 +77,123 @@
   }
 
   /* ───────── views ───────── */
-  var memberFilter = { q: "", status: "", plan: "" };
+  var memberFilter = { q: "", status: "", plan: "", activity: "" };
+
+
+  var INCOME = { ads: "Ads", sponsor: "Sponsor", partner: "Partner", affiliate: "Affiliate", services: "Services", other: "Other" };
+  var tile = function (label, value, sub) { return '<div class="card tile"><div class="faint">' + esc(label) + '</div><div class="n">' + esc(value) + "</div>" + (sub ? '<div class="faint">' + esc(sub) + "</div>" : "") + "</div>"; };
+  var bars = function (rows, fmt) {
+    var max = Math.max.apply(null, rows.map(function (r) { return r.v; }).concat([1]));
+    return rows.map(function (r) { return '<div class="hb"><span>' + esc(r.label) + '</span><span class="track"><i style="width:' + Math.round((r.v / max) * 100) + '%"></i></span><span class="num">' + esc(fmt(r.v)) + "</span></div>"; }).join("");
+  };
+  var monthLabel = function (ym) { var p = ym.split("-"); return MON[+p[1] - 1] + " " + p[0].slice(2); };
+  var usd = function (c) { return "$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }); };
+
+  async function viewDashboard() {
+    shell("dashboard", '<div class="eyebrow">At a glance</div><h1>Dashboard</h1><p class="lede">Real numbers only. Subscription figures come from Stripe; everything else is income you record yourself.</p><div id="d"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/revenue"), m = d.members;
+      var paying = d.subscriptions.filter(function (x) { return x.plan !== "free"; });
+      var payN = paying.reduce(function (a, x) { return a + x.n; }, 0), mrr = paying.reduce(function (a, x) { return a + (x.mrr_cents || 0); }, 0);
+      var unpriced = paying.reduce(function (a, x) { return a + x.unpriced; }, 0);
+      var stripeNote = !d.stripeConfigured
+        ? '<div class="notice">Stripe is not connected yet, so there are no subscription figures. They appear here once it is connected (see the Billing tab). Nothing is estimated in the meantime.</div>'
+        : (d.pricesSynced === 0 ? '<div class="notice">Stripe is connected but no prices have been synced yet. Open Billing and press “Sync plans from Stripe”.</div>' : "");
+      var months = d.signups.map(function (r) { return { label: monthLabel(r.month), v: r.n }; });
+      var incMonths = {}; d.incomeByMonth.forEach(function (r) { incomeAdd(incMonths, r.month, r.cents); });
+      var incRows = Object.keys(incMonths).sort().map(function (k) { return { label: monthLabel(k), v: incMonths[k] }; });
+      var typeRows = d.incomeByType.map(function (r) { return { label: INCOME[r.source_type] || r.source_type, v: r.cents }; });
+      var today = new Date(); var iso = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+      $("#d").innerHTML = stripeNote +
+        '<div class="grid">' + tile("Members", m.total, m.new30 + " joined in the last 30 days") + tile("Active in the last 7 days", m.active7, "texted or used the bot") + tile("Active in the last 30 days", m.active30) +
+        tile("Paying subscribers", d.stripeConfigured ? payN : "—", d.stripeConfigured ? "active or trialing, from Stripe" : "needs Stripe") +
+        tile("Subscription run-rate", d.stripeConfigured && d.pricesSynced ? usd(Math.round(mrr)) + "/mo" : "—", d.stripeConfigured ? (unpriced ? unpriced + " subscriber(s) on a price not synced yet" : "estimate: active subscriptions × price") : "needs Stripe") +
+        tile("Income recorded this month", usd(d.incomeThisMonth), "ads, sponsors, partners and more") + "</div>" +
+        '<div class="two section"><div class="card"><h2>New members by month</h2>' + (months.length ? bars(months, String) : '<div class="empty">No signups yet.</div>') + "</div>" +
+        '<div class="card"><h2>Income recorded by month</h2>' + (incRows.length ? bars(incRows, usd) : '<div class="empty">Nothing recorded yet. Add your first entry below.</div>') + "</div></div>" +
+        '<div class="two section"><div class="card"><h2>Income by source · last 6 months</h2>' + (typeRows.length ? bars(typeRows, usd) : '<div class="empty">Nothing recorded yet.</div>') + "</div>" +
+        '<div class="card"><h2>Subscribers by plan</h2>' + (d.stripeConfigured && d.subscriptions.length ? '<div class="tw"><table><thead><tr><th>Plan</th><th>Subscribers</th><th>Run-rate</th></tr></thead><tbody>' + d.subscriptions.map(function (x) { return "<tr><td>" + esc(PLAN[x.plan] || x.plan) + "</td><td>" + x.n + "</td><td>" + (x.mrr_cents ? usd(Math.round(x.mrr_cents)) + "/mo" : "—") + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="empty">No active subscriptions yet.</div>') + "</div></div>" +
+        '<div class="section"><h2>Record income</h2><p class="faint" style="margin-bottom:10px">For money that does not come through Stripe, such as an ad payout or a sponsor. Subscription payments are picked up from Stripe, so do not enter those here.</p>' +
+        '<form class="card row" data-form="income"><label class="f">Date received<input name="entry_date" type="date" value="' + iso + '" required/></label><label class="f">Amount ($)<input name="amount" inputmode="decimal" placeholder="250" size="9" required/></label>' +
+        '<label class="f">Type' + sel("source_type", Object.keys(INCOME).map(function (k) { return [k, INCOME[k]]; }), "sponsor") + '</label><label class="f grow">Who it came from<input name="source_name" placeholder="e.g. Acme newsletter"/></label><label class="f grow">Note<input name="note" placeholder="optional"/></label><button class="btn" type="submit">Add</button></form></div>' +
+        '<div class="section"><h2>Recent income entries</h2>' + (d.entries.length ? '<div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th>From</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>' + d.entries.map(function (e) { return "<tr><td>" + fdate(e.entry_date) + "</td><td>" + esc(INCOME[e.source_type] || e.source_type) + "</td><td>" + esc(e.source_name || "—") + "</td><td>" + usd(e.amount_cents) + '</td><td class="wrap">' + esc(e.note || "") + '</td><td><button class="btn ghost small" data-act="delincome" data-id="' + esc(e.id) + '">Remove</button></td></tr>'; }).join("") + "</tbody></table></div>" : '<div class="empty">No entries yet.</div>') + "</div>";
+    } catch (e) { fail(e); }
+  }
+  function incomeAdd(o, k, v) { o[k] = (o[k] || 0) + v; }
+
+
+  function lastActive(v) {
+    if (!v) return pill("Never", "bad");
+    var days = Math.floor((Date.now() - new Date(v)) / 864e5);
+    return pill(days <= 0 ? "Today" : days === 1 ? "Yesterday" : days + " days ago", days <= 7 ? "ok" : days <= 30 ? "" : "warn");
+  }
+  var pct = function (a, b) { return b ? Math.round((a / b) * 100) + "%" : "—"; };
+  async function loadInsights() {
+    var el = $("#ins"); if (!el) return;
+    try {
+      var d = await api("GET", "/members/insights"), t = d.totals;
+      if (!$("#ins")) return;
+      var list = function (rows, label) { return rows.length ? bars(rows.map(function (r) { return { label: label ? label(r.k) : r.k, v: r.n }; }), String) : '<div class="empty">No data yet.</div>'; };
+      var steps = d.stuckSteps.length ? d.stuckSteps.map(function (r) { return { k: "Step " + (r.k || 0), n: r.n }; }) : [];
+      $("#ins").innerHTML = '<div class="grid">' + tile("Active members", t.active30, pct(t.active30, t.total) + " texted in the last 30 days") + tile("Inactive members", t.inactive, "30+ days quiet, or never texted") +
+        tile("Active this week", t.active7, "texted in the last 7 days") + tile("Finished setup", t.finished, pct(t.finished, t.total) + " answered all 12 questions") + tile("Average time as a member", t.avg_days + " days", "from real signup dates") + "</div>";
+      $("#ins2").innerHTML = '<details class="section"><summary class="h2s">More about your members</summary><div class="two" style="margin-top:12px"><div class="card"><h3>Plans</h3>' + list(d.plan, function (k) { return PLAN[k] || k; }) + '</div><div class="card"><h3>Where they signed up</h3>' + list(d.source) + "</div>" +
+        '<div class="card"><h3>States</h3>' + list(d.states) + '</div><div class="card"><h3>Business type</h3>' + list(d.entity) + "</div>" +
+        '<div class="card"><h3>Registration status</h3>' + list(d.registration, function (k) { return STATUS[k] || k; }) + '</div><div class="card"><h3>Where unfinished setups stopped</h3>' + (steps.length ? list(steps) : '<div class="empty">Everyone has finished setup.</div>') + "</div></div>" +
+        '<div class="card" style="margin-top:14px"><h3>Do people keep coming back? (by month they joined)</h3>' + (d.cohorts.length ? '<div class="tw"><table><thead><tr><th>Joined</th><th>Members</th><th>Active in last 30 days</th><th>Share</th></tr></thead><tbody>' + d.cohorts.map(function (r) { return "<tr><td>" + monthLabel(r.month) + "</td><td>" + r.joined + "</td><td>" + r.still_active + "</td><td>" + pct(r.still_active, r.joined) + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="empty">No members yet.</div>') + "</div>" +
+        (d.quietPaying.length ? '<div class="card" style="margin-top:14px"><h3>Paying but quiet for 30+ days</h3><div class="tw"><table><tbody>' + d.quietPaying.map(function (r) { return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(r.phone) + '"><td>' + esc(r.first_name || r.phone) + '</td><td>' + esc(PLAN[r.plan] || r.plan) + "</td><td>" + lastActive(r.last_active) + "</td></tr>"; }).join("") + "</tbody></table></div></div>" : "") +
+        "</details>";
+    } catch (e) { fail(e); }
+  }
+
+
+  async function viewRetention() {
+    shell("retention", '<div class="eyebrow">Are people staying?</div><h1>Retention</h1><p class="lede">Five checks that show where you are losing members, so you can act early. Anything that needs history says so rather than guessing.</p><div id="r"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/retention"), q = d.quiet, sb = d.subscriptions;
+      var started = d.funnel[0] ? d.funnel[0].n : 0;
+      var worst = null; for (var i = 1; i < d.funnel.length; i++) { var drop = d.funnel[i - 1].n - d.funnel[i].n; if (!worst || drop > worst.drop) worst = { drop: drop, from: d.funnel[i - 1].step, to: d.funnel[i].step }; }
+      var since = d.activityTrackedSince ? fdate(d.activityTrackedSince) : null;
+      var box = function (n, title, ask, body) { return '<div class="card" style="margin-bottom:16px"><div class="eyebrow">Check ' + n + '</div><h2>' + title + '</h2><p class="faint" style="margin:2px 0 12px">' + ask + "</p>" + body + "</div>"; };
+      var people = function (rows, cols) { return '<div class="tw"><table><tbody>' + rows.map(function (r) { return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(r.phone) + '"><td><strong>' + esc(r.first_name || r.phone) + "</strong></td>" + cols(r) + "</tr>"; }).join("") + "</tbody></table></div>"; };
+      var c1 = started ? bars(d.funnel.map(function (f) { return { label: "Q" + f.step, v: f.n }; }), String) + '<p style="margin-top:10px">' + (worst && worst.drop > 0 ? "Biggest drop-off: between question " + worst.from + " and " + worst.to + " (" + worst.drop + " " + (worst.drop === 1 ? "person" : "people") + " stopped there). " : "") + esc(d.funnel[11].n) + " of " + esc(started) + " finished all 12.</p>" : '<div class="empty">No one has started setup yet.</div>';
+      var c2 = '<div class="grid">' + tile("Quiet 14+ days", q.d14, "of those who finished setup") + tile("Quiet 30+ days", q.d30) + tile("Quiet 60+ days", q.d60) + "</div>" +
+        '<h3 style="margin-top:14px">Slipping away now (14–30 days quiet) — worth a personal nudge</h3>' + (d.goingQuiet.length ? people(d.goingQuiet, function (r) { return "<td>" + esc(PLAN[r.plan] || "Free") + "</td><td>" + lastActive(r.last_active) + "</td>"; }) : '<div class="empty">No one is in this window right now.</div>');
+      var c3 = '<div class="grid">' + tile("Opted out (STOP) now", d.optedOut, pct(d.optedOut, d.total) + " of all members") + "</div>" +
+        (since ? '<h3 style="margin-top:14px">STOP and START by month <span class="faint">(counted since ' + esc(since) + ")</span></h3>" + (d.optMonths.length ? '<div class="tw"><table><thead><tr><th>Month</th><th>Said STOP</th><th>Came back (START)</th></tr></thead><tbody>' + d.optMonths.map(function (r) { return "<tr><td>" + monthLabel(r.month) + "</td><td>" + r.stops + "</td><td>" + r.starts + "</td></tr>"; }).join("") + "</tbody></table></div>" : '<div class="empty">No STOP or START since tracking began.</div>') : '<p class="faint" style="margin-top:10px">Month-by-month history starts once activity tracking is switched on (it needs the activity-log SQL file). The current total above is accurate now.</p>');
+      var hasSubs = sb.active + sb.scheduled_to_cancel + sb.payment_trouble + sb.canceled > 0;
+      var c4 = hasSubs ? '<div class="grid">' + tile("Active subscribers", sb.active) + tile("Set to cancel", sb.scheduled_to_cancel, "will end at period end") + tile("Payment trouble", sb.payment_trouble, "past due or unpaid") + tile("Canceled", sb.canceled) + "</div>" +
+        (d.cancelMonths.length ? '<h3 style="margin-top:14px">Cancellations by month</h3><div class="tw"><table><tbody>' + d.cancelMonths.map(function (r) { return "<tr><td>" + monthLabel(r.month) + "</td><td>" + r.n + "</td></tr>"; }).join("") + "</tbody></table></div>" : "") +
+        (d.atRisk.length ? '<h3 style="margin-top:14px">Most at risk — reach out first</h3>' + people(d.atRisk, function (r) { return "<td>" + esc(PLAN[r.plan] || r.plan) + "</td><td>" + pill(r.cancel_at_period_end ? "Set to cancel" : r.subscription_status, "warn") + "</td><td>" + (r.current_period_end ? "period ends " + fdate(r.current_period_end) : "") + "</td>"; }) : "")
+        : '<div class="empty">No paid subscriptions yet, so there is nothing to cancel. This fills in once Stripe is connected and people subscribe.</div>';
+      var cb = d.comeBack;
+      var c5 = cb.eligible ? '<div class="grid">' + tile("Came back after week one", pct(cb.returned, cb.eligible), cb.returned + " of " + cb.eligible + " members who joined after tracking began and are 2+ weeks in") + "</div>"
+        : '<div class="notice">' + (since ? "Tracking began " + esc(since) + ". The first answer appears once someone who joined after that day has been a member for 2 weeks." : "Activity tracking is not switched on yet, so there is no history to judge from. Run the activity-log SQL file, and the bot will start recording from the next text.") + "</div>";
+      $("#r").innerHTML = box(1, "Where do people give up during setup?", "Each bar is how many people reached that question. A big step down means that question is losing people.", c1) +
+        box(2, "Who has gone quiet?", "Members who finished setup, then stopped texting.", c2) +
+        box(3, "Who is opting out?", "People who replied STOP. They can no longer be reached by text.", c3) +
+        box(4, "Are paying members cancelling?", "Subscribers at risk of leaving, from Stripe.", c4) +
+        box(5, "Do people come back after their first week?", "The clearest sign that FileFirm is useful beyond the signup.", c5);
+    } catch (e) { fail(e); }
+  }
 
   async function viewMembers() {
     shell("members", '<div class="eyebrow">Directory</div><h1>Members</h1><p class="lede">Everyone who has signed up. Join date is the real signup date and never changes; business start date is separate.</p>' +
-      '<form class="row" data-form="memberfilter"><input class="grow" name="q" type="search" placeholder="Search name, phone, email or business" value="' + esc(memberFilter.q) + '" aria-label="Search members"/>' +
+      '<div id="ins"></div><form class="row" data-form="memberfilter"><input class="grow" name="q" type="search" placeholder="Search name, phone, email or business" value="' + esc(memberFilter.q) + '" aria-label="Search members"/>' +
       sel("status", [["", "Any registration status"]].concat(STATUS_OPTS), memberFilter.status, 'aria-label="Registration status"') +
+      sel("activity", [["", "All members"], ["active", "Active (texted in 30 days)"], ["inactive", "Inactive (30+ days or never)"]], memberFilter.activity, 'aria-label="Activity"') +
       sel("plan", [["", "Any plan"], ["free", "Free"], ["filefirm", "FileFirm"], ["pro", "Pro"]], memberFilter.plan, 'aria-label="Plan"') +
-      '<button class="btn" type="submit">Search</button></form><div id="list" class="section" style="margin-top:18px"><p class="faint">Loading…</p></div>');
+      '<button class="btn" type="submit">Search</button></form><div id="list" class="section" style="margin-top:18px"><p class="faint">Loading…</p></div><div id="ins2"></div>');
+    loadInsights();
     try {
-      var qs = "?q=" + encodeURIComponent(memberFilter.q) + "&status=" + memberFilter.status + "&plan=" + memberFilter.plan;
+      var qs = "?q=" + encodeURIComponent(memberFilter.q) + "&status=" + memberFilter.status + "&plan=" + memberFilter.plan + "&activity=" + memberFilter.activity;
       var d = await api("GET", "/members" + qs);
       if (!d.members.length) { $("#list").innerHTML = '<div class="empty">' + (d.total ? "No members match that search." : "No members yet. They appear here as people sign up.") + "</div>"; return; }
       $("#list").innerHTML = '<p class="faint" style="margin-bottom:8px">Showing ' + d.members.length + " of " + d.total + '</p><div class="tw"><table><thead><tr>' +
-        ["Name", "Phone", "Email", "Joined", "Member for", "Business started", "Registration", "Next due", "Last verified", "Plan", "Subscription"].map(function (h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead><tbody>" +
+        ["Name", "Phone", "Email", "Joined", "Member for", "Business started", "Last active", "Setup", "Registration", "Next due", "Last verified", "Plan", "Subscription"].map(function (h) { return "<th>" + h + "</th>"; }).join("") + "</tr></thead><tbody>" +
         d.members.map(function (m) {
           return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(m.phone) + '"><td><strong>' + esc(m.first_name || "—") + "</strong>" + (m.business_name ? '<div class="faint">' + esc(m.business_name) + "</div>" : "") + "</td><td>" + esc(m.phone) + "</td><td>" + esc(m.email || "—") +
-            "</td><td>" + fdate(m.created_at) + "</td><td>" + memberFor(m.membership_days) + "</td><td>" + fdate(m.business_start_date) + "</td><td>" + pill(STATUS[m.registration_status] || m.registration_status, STATUS_CLS[m.registration_status]) +
+            "</td><td>" + fdate(m.created_at) + "</td><td>" + memberFor(m.membership_days) + "</td><td>" + fdate(m.business_start_date) + "</td><td>" + lastActive(m.last_active) + "</td><td>" + (m.onboarding_step >= 12 ? pill("Finished", "ok") : pill("Step " + (m.onboarding_step || 0) + " of 12", "warn")) + "</td><td>" + pill(STATUS[m.registration_status] || m.registration_status, STATUS_CLS[m.registration_status]) +
             "</td><td>" + (m.next_due_date ? pill(fdate(m.next_due_date), dueCls(m.next_due_date)) : "—") + "</td><td>" + fdate(m.last_verified_at) + "</td><td>" + esc(PLAN[m.plan] || m.plan || "Free") +
             "</td><td>" + (m.subscription_status ? pill(m.subscription_status, m.subscription_status === "active" || m.subscription_status === "trialing" ? "ok" : "warn") : '<span class="faint">none</span>') + "</td></tr>";
         }).join("") + "</tbody></table></div>";
@@ -210,10 +310,10 @@
   /* ───────── router ───────── */
   function route() {
     if (!session) return renderLogin();
-    var h = (location.hash || "#/members").replace(/^#\//, "").split("/");
+    var h = (location.hash || "#/dashboard").replace(/^#\//, "").split("/");
     var key = h[0];
     if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
-    ({ members: viewMembers, followups: viewFollowups, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewMembers)();
+    ({ dashboard: viewDashboard, retention: viewRetention, members: viewMembers, followups: viewFollowups, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
   }
   window.addEventListener("hashchange", route);
 
@@ -228,9 +328,10 @@
       if (kind === "login") {
         var r = await raw("POST", "/login", { email: d.email, password: d.password });
         if (!r.ok) return renderLogin((r.data && r.data.error) || "Sign-in failed.");
-        setSession(r.data); location.hash = "#/members"; return route();
+        setSession(r.data); location.hash = "#/dashboard"; return route();
       }
-      if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "" }; return viewMembers(); }
+      if (kind === "income") { await api("POST", "/income", d); await viewDashboard(); return notify("Income recorded."); }
+      if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "", activity: d.activity || "" }; return viewMembers(); }
       if (kind === "member") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone), d); await viewMember(f.dataset.phone); return notify("Saved."); }
       if (kind === "stripelink") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone) + "/stripe", d); await viewMember(f.dataset.phone); return notify("Stripe customer linked."); }
       if (kind === "followup") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/followups", { note: d.note, due_date: d.due_date || null }); await viewMember(f.dataset.phone); return notify("Follow-up added."); }
@@ -258,6 +359,7 @@
     var a = el.dataset.act;
     try {
       if (a === "signout") { setSession(null); return renderLogin(); }
+      if (a === "delincome") { if (!confirm("Remove this income entry?")) return; await api("DELETE", "/income/" + el.dataset.id); await viewDashboard(); return notify("Removed."); }
       if (a === "open") { location.hash = "#/members/" + encodeURIComponent(el.dataset.phone); return; }
       if (a === "verify") { await api("PATCH", "/members/" + encodeURIComponent(el.dataset.phone), { verify: true }); await viewMember(el.dataset.phone); return notify("Marked verified today."); }
       if (a === "copy") { try { await navigator.clipboard.writeText(el.dataset.text); notify("Copied."); } catch (e) { notify("Select the text and copy it manually.", "bad"); } return; }
