@@ -28,7 +28,7 @@
       (step === "code"
         ? '<h1>Enter your code</h1><p class="faint">We texted a 6-digit code to ' + esc(phone) + '.</p><form id="f2" style="display:grid;gap:12px"><input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6-digit code" autofocus/><button class="btn" type="submit">Log in</button></form><button class="link" id="back" type="button">Use a different number or send a new code</button>'
         : '<h1>Log in to your dashboard</h1><p class="faint">Enter the mobile number you use with FileFirm. We will text you a one-time code.</p><form id="f1" style="display:grid;gap:12px"><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(770) 555-0123" aria-label="Mobile number" autofocus/><button class="btn" type="submit">Text me a code</button></form>') +
-      '<div id="m">' + (note ? '<div class="msg ok">' + esc(note) + "</div>" : "") + "</div></div></div>";
+      '<p class="faint">By logging in you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p><div id="m">' + (note ? '<div class="msg ok">' + esc(note) + "</div>" : "") + "</div></div></div>";
     var m = document.getElementById("m"), fail = function (e) { m.innerHTML = '<div class="msg err">' + esc(e.message) + "</div>"; };
     if (step === "code") {
       document.getElementById("back").onclick = function () { renderLogin(); };
