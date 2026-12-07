@@ -209,6 +209,15 @@
     return '<form class="card" data-form="founding" data-phone="' + esc(m.phone) + '" style="display:grid;gap:10px"><h2>Founding access</h2><p class="faint">Give this member free FileFirm access. It uses one of your limited founding spots; removing it frees the spot.</p>' +
       '<label class="f">Ends on (optional)<input name="until" type="date"/></label><label class="f">Note (optional)<input name="note" placeholder="Why or who"/></label><div><button class="btn small" type="submit">Give founding access</button></div></form>';
   }
+  function docsCard(d) {
+    var list = d.docList || [];
+    if (!list.length) return '<div class="card"><h2>Filed documents</h2><p class="faint">Nothing filed yet. Photos they text in appear here.</p></div>';
+    var KIND = { receipt: "Receipt", invoice: "Invoice", mail: "Mail", tax: "Tax", legal: "Legal", insurance: "Insurance", bank: "Bank", license: "License", other: "Document", unreadable: "Unreadable" };
+    return '<div class="card"><h2>Filed documents <span class="faint">(' + d.documents + ')</span></h2><div class="tw"><table><thead><tr><th>Filed</th><th>What</th><th>Amount</th><th>Due</th></tr></thead><tbody>' + list.map(function (x) {
+      return "<tr><td>" + fdate(x.created_at) + "</td><td class=\"wrap\">" + esc(KIND[x.kind] || x.kind || "Document") + (x.needs_review ? " " + pill("Review", "warn") : "") +
+        (x.vendor ? '<div class="faint">' + esc(x.vendor) + "</div>" : "") + (x.summary ? '<div class="faint">' + esc(x.summary) + "</div>" : "") + "</td><td>" + (x.amount_cents != null ? usd(x.amount_cents) : "") + "</td><td>" + (x.due_date ? fdate(x.due_date) : "") + "</td></tr>";
+    }).join("") + "</tbody></table></div></div>";
+  }
   async function viewMember(phone) {
     shell("members", '<p class="faint">Loading…</p>');
     try {
@@ -236,7 +245,7 @@
         '<label class="f">Registration status' + sel("registration_status", STATUS_OPTS, m.registration_status) + "</label>" +
         '<label class="f">Your notes<textarea name="admin_notes">' + esc(m.admin_notes || "") + '</textarea></label><div><button class="btn" type="submit">Save changes</button></div></form>' +
 
-        '<div style="display:grid;gap:18px;align-content:start">' + foundingCard(m) + '<div class="card"><h2>Billing</h2><dl class="kv"><dt>Plan</dt><dd>' + esc(PLAN[m.plan] || "Free") + "</dd><dt>Subscription</dt><dd>" + esc(m.subscription_status || "none") + (m.cancel_at_period_end ? " (ends at period end)" : "") + "</dd><dt>Stripe price</dt><dd>" + esc(m.price_id || "—") + "</dd><dt>Current period ends</dt><dd>" + fdate(m.current_period_end) + "</dd></dl>" +
+        '<div style="display:grid;gap:18px;align-content:start">' + foundingCard(m) + docsCard(d) + '<div class="card"><h2>Billing</h2><dl class="kv"><dt>Plan</dt><dd>' + esc(PLAN[m.plan] || "Free") + "</dd><dt>Subscription</dt><dd>" + esc(m.subscription_status || "none") + (m.cancel_at_period_end ? " (ends at period end)" : "") + "</dd><dt>Stripe price</dt><dd>" + esc(m.price_id || "—") + "</dd><dt>Current period ends</dt><dd>" + fdate(m.current_period_end) + "</dd></dl>" +
         '<form class="row" data-form="stripelink" data-phone="' + esc(m.phone) + '" style="margin-top:12px"><input class="grow" name="stripe_customer_id" placeholder="Stripe customer id (cus_…)" value="' + esc(m.stripe_customer_id || "") + '" aria-label="Stripe customer id"/><button class="btn small" type="submit">Link</button></form></div>' +
         '<div class="card"><h2>Referrals</h2><p class="faint">Their personal link — a signup through it is recorded here, but never counts as a reward on its own.</p><div class="row" style="margin:8px 0 14px"><input class="grow" readonly value="' + esc(link) + '" aria-label="Referral link"/><button class="btn small" data-act="copy" data-text="' + esc(link) + '">Copy</button></div>' +
         "<h3>Invited by</h3><p>" + (d.invitedBy ? '<a href="#/members/' + encodeURIComponent(d.invitedBy.inviter_phone) + '">' + esc(d.invitedBy.first_name || d.invitedBy.inviter_phone) + "</a> " + pill(d.invitedBy.source === "manual" ? "Added by you" : "Referral link") : '<span class="faint">No one on record.</span>') + "</p>" +

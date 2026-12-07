@@ -1,5 +1,6 @@
 const express = require("express");
 const twilio = require("twilio");
+const docs = require("./docs");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const app = express();
@@ -386,28 +387,40 @@ app.post("/sms", async (req, res) => {
     }
   }
 
-  // ── Photo received — file it ─────────────────────────────────────────
+  // ── Photo received — store it privately, read it, file it ───────────
   if (hasPhoto) {
-    try {
-      // Save photo reference to Supabase
-      await supabase.from("documents").insert({
-        member_phone: from,
-        media_url: photoUrl,
-        media_type: req.body.MediaContentType0 || "image/jpeg",
-        source: "sms",
-        status: "received",
-        created_at: new Date().toISOString(),
+    const count = Math.min(parseInt(req.body.NumMedia, 10) || 1, 5);
+    const media = [];
+    for (let i = 0; i < count; i++) media.push({ url: req.body["MediaUrl" + i], type: (req.body["MediaContentType" + i] || "image/jpeg").toLowerCase() });
+    const creds = { sid: process.env.TWILIO_ACCOUNT_SID, token: process.env.TWILIO_AUTH_TOKEN };
+    const askCategory = "\n\nIs this a receipt or a piece of mail?\n\n1️⃣ Receipt\n2️⃣ Mail or government document\n3️⃣ Something else";
+
+    const finish = async () => {
+      const r = await docs.fileIncoming({ supabase, phone: from, media, creds });
+      if (r.needsCategory) { user.data.lastPhotoReceived = new Date().toISOString(); await saveUser(user); }
+      if (!r.saved) return "I couldn't save that photo. Please try sending it again in a minute.";
+      let msg = r.filed.join("\n");
+      if (r.needsCategory) msg += (msg ? "\n\n" : "") + (r.filed.length ? "One more I couldn't read clearly." : "Got it. I saved that.") + askCategory;
+      if (r.failed) msg += `\n\n${r.failed} photo${r.failed > 1 ? "s" : ""} couldn't be saved, so please send ${r.failed > 1 ? "them" : "it"} again.`;
+      return msg;
+    };
+
+    if (docs.aiEnabled()) {
+      // Reading takes longer than Twilio will wait for a reply, so answer now and text the result when it is filed.
+      reply(res, media.length > 1 ? "Got your photos. I'm reading and filing them now. 📎" : "Got it. I'm reading and filing it now. 📎");
+      setImmediate(async () => {
+        try {
+          const msg = await finish();
+          await twilio(creds.sid, creds.token).messages.create({ body: msg, from: process.env.TWILIO_PHONE_NUMBER, to: from });
+        } catch (err) { console.error("Photo filing error:", err.message); }
       });
-
-      user.data.lastPhotoReceived = new Date().toISOString();
-      await saveUser(user);
-
-      return reply(res,
-        `Got it — I've filed that photo. 📎\n\nIs this a receipt or a piece of mail?\n\n1️⃣ Receipt\n2️⃣ Mail or government document\n3️⃣ Something else`
-      );
+      return;
+    }
+    try {
+      return reply(res, await finish().then((m) => m.replace(/^Got it\. I saved that\./, "Got it. I've filed that photo. 📎")));
     } catch (err) {
       console.error("Photo save error:", err);
-      return reply(res, "Got your photo — having a little trouble filing it right now. Try again in a minute.");
+      return reply(res, "Got your photo. I'm having a little trouble filing it right now. Try again in a minute.");
     }
   }
 
