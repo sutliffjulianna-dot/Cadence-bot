@@ -3,6 +3,7 @@ const twilio = require("twilio");
 const docs = require("./docs");
 const reminders = require("./reminders");
 const links = require("./links");
+const legal = require("./legal");
 const memberApp = require("./member");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
@@ -865,58 +866,8 @@ app.get("/", (req, res) => {
 
 // ── Cadence vCard (served from public/cadence.vcf) ───────────────────────
 
-// ── Privacy Policy ───────────────────────────────────────────────────────
-app.get("/privacy", (req, res) => {
-  res.send(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>FileFirm Privacy Policy</title>
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <style>body{font-family:sans-serif;max-width:680px;margin:40px auto;padding:0 24px;color:#222;line-height:1.7}h1{font-size:24px;margin-bottom:8px}h2{font-size:16px;margin-top:32px}a{color:#1473E6}</style>
-  </head><body>
-  <h1>Privacy Policy</h1>
-  <p><strong>FileFirm</strong> is operated by Julianna Sutliff (JS Elizabeth &amp; Companies). Last updated: October 6, 2026.</p>
-  <h2>Information We Collect</h2>
-  <p>We collect your name, business name, state, mobile phone number, and business details when you sign up at getfilefirm.com or text our number.</p>
-  <h2>How We Use Your Information</h2>
-  <p>We use your information to send optional SMS business reminders, compliance alerts, and tax deadline notifications via our Cadence assistant. We do not sell or share your SMS opt-in data or personal information with third parties for marketing purposes.</p>
-  <h2>SMS Messaging</h2>
-  <p>SMS messaging is optional and not required to use FileFirm. By providing your mobile number and opting in, you consent to receive optional SMS messages from FileFirm. Message frequency varies (typically 2–8 messages per month, depending on your business deadlines and account activity). Message and data rates may apply. Reply STOP to opt out at any time. Reply HELP for help.</p>
-  <h2>Data Security</h2>
-  <p>We take reasonable measures to protect your information from unauthorized access. Data is encrypted in transit.</p>
-  <h2>Your Rights</h2>
-  <p>You may request deletion of your data at any time by texting DELETE to 770-343-3911 or emailing hello@getfilefirm.com.</p>
-  <h2>Contact</h2>
-  <p>hello@getfilefirm.com | FileFirm is a product of JS Elizabeth &amp; Companies.</p>
-  </body></html>`);
-});
-
-// ── Terms & Conditions ────────────────────────────────────────────────────
-app.get("/terms", (req, res) => {
-  res.send(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>FileFirm Terms &amp; Conditions</title>
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <style>body{font-family:sans-serif;max-width:680px;margin:40px auto;padding:0 24px;color:#222;line-height:1.7}h1{font-size:24px;margin-bottom:8px}h2{font-size:16px;margin-top:32px}a{color:#1473E6}</style>
-  </head><body>
-  <h1>Terms &amp; Conditions</h1>
-  <p><strong>FileFirm</strong> is operated by Julianna Sutliff (JS Elizabeth &amp; Companies). Last updated: October 6, 2026.</p>
-  <h2>Acceptance</h2>
-  <p>By using FileFirm you agree to these Terms. If you do not agree, do not use the service.</p>
-  <h2>SMS Terms</h2>
-  <p>FileFirm provides optional SMS business reminders via Cadence. SMS messaging is optional and not required to use the service. By providing your mobile number and opting in, you consent to receive optional SMS messages.</p>
-  <p>Message frequency varies (typically 2–8 messages per month based on your business deadlines and account activity). Message and data rates may apply.</p>
-  <h2>Opt-Out</h2>
-  <p><strong>Reply STOP</strong> at any time to cancel SMS messages. After texting STOP you will receive one confirmation and no further messages will be sent.</p>
-  <h2>Help</h2>
-  <p><strong>Reply HELP</strong> for help or contact <a href="mailto:hello@getfilefirm.com">hello@getfilefirm.com</a>.</p>
-  <h2>Privacy Policy</h2>
-  <p>Your use of FileFirm SMS is also governed by our <a href="https://getfilefirm.com/privacy">Privacy Policy</a>.</p>
-  <h2>Carrier Disclaimer</h2>
-  <p>Mobile carriers are not liable for delayed or undelivered messages.</p>
-  <h2>Disclaimer</h2>
-  <p>FileFirm provides general business reminders for informational purposes only. We are not a law firm or CPA. Nothing we send constitutes legal or tax advice. Tax estimates are for planning purposes only. Always consult a licensed attorney or CPA.</p>
-  <h2>Limitation of Liability</h2>
-  <p>FileFirm is not responsible for missed filings, penalties, or tax liabilities. Our service is a reminder and organization tool only.</p>
-  <h2>Contact</h2>
-  <p>hello@getfilefirm.com | FileFirm is a product of JS Elizabeth &amp; Companies.</p>
-  </body></html>`);
-});
+// ── Privacy Policy and Terms (see legal.js) ──
+legal.mountLegal(app);
 
 // ── Cadence vCard ─────────────────────────────────────────────────────────
 app.get("/cadence.vcf", (req, res) => {
