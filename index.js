@@ -2,6 +2,7 @@ const express = require("express");
 const twilio = require("twilio");
 const docs = require("./docs");
 const reminders = require("./reminders");
+const memberApp = require("./member");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const app = express();
@@ -42,6 +43,10 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 }
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER) {
+  const tw = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+  memberApp.mountMemberApp(app, supabase, (to, body) => tw.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to }));
+}
 
 // ── In-memory session cache (Supabase is the source of truth) ────────────
 // We cache the current conversation step in memory for speed,
@@ -486,6 +491,10 @@ app.post("/sms", async (req, res) => {
     await supabase.from("members").update({ opted_out: false }).eq("phone", from);
     logActivity(from, "opt_in");
     return reply(res, `Welcome back! It's Cadence — good to hear from you. Reply HELP to see what I can do, or STATUS to check where your business stands. 🤝`);
+  }
+
+  if (input === "dashboard" || input === "login") {
+    return reply(res, "Your FileFirm dashboard: https://getfilefirm.com/app/ . Enter this phone number and I'll text you a one-time code. You'll see everything you've filed and your deadlines.");
   }
 
   if (input === "help") {
