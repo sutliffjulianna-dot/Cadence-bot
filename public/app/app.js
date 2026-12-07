@@ -1,9 +1,10 @@
 (function () {
   "use strict";
-  var root = document.getElementById("root"), toastEl = document.getElementById("toast"), state = { tab: "home", data: null };
+  var root = document.getElementById("root"), toastEl = document.getElementById("toast"), state = { tab: "home", data: null, fy: "all", ff: "all" };
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function toast(t, bad) { toastEl.textContent = t; toastEl.className = "toast" + (bad ? " bad" : ""); toastEl.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.hidden = true; }, 3200); }
   function api(method, path, body) {
+    if (method === "DELETE" && body === undefined) body = {}; // the server requires JSON on every write
     return fetch("/app/api" + path, { method: method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || "Something went wrong."); e.status = r.status; throw e; } return j; });
     });
@@ -14,6 +15,11 @@
   function daysUntil(iso) { return Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(today() + "T00:00:00Z")) / 86400000); }
   function when(iso) { var n = daysUntil(iso); return n < 0 ? "overdue" : n === 0 ? "today" : n === 1 ? "tomorrow" : "in " + n + " days"; }
   var KIND = { receipt: "Receipt", invoice: "Invoice", mail: "Mail", tax: "Tax", legal: "Legal", insurance: "Insurance", bank: "Bank", license: "License", other: "Document" };
+  var FOLDERS = [["tax", "Tax"], ["receipts", "Receipts"], ["mail", "Mail"], ["bank", "Bank"], ["insurance", "Insurance"], ["legal", "Legal"], ["other", "Other"]];
+  function folderName(k) { for (var i = 0; i < FOLDERS.length; i++) if (FOLDERS[i][0] === k) return FOLDERS[i][1]; return "Other"; }
+  function yearOpts(sel, blank) { var y = new Date().getFullYear(), o = blank ? '<option value="">' + blank + "</option>" : ""; for (var i = y + 1; i >= 2015; i--) o += '<option value="' + i + '"' + (String(sel) === String(i) ? " selected" : "") + ">" + i + "</option>"; return o; }
+  function folderOpts(sel) { return FOLDERS.map(function (f) { return '<option value="' + f[0] + '"' + (sel === f[0] ? " selected" : "") + ">" + f[1] + "</option>"; }).join(""); }
+  function b64(file) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(",")[1]); }; r.onerror = rej; r.readAsDataURL(file); }); }
   var PLAN = { free: "Free", filefirm: "FileFirm", pro: "FileFirm Pro" };
 
   /* ───── login ───── */
@@ -47,11 +53,11 @@
   function view() {
     var d = state.data, m = d.member, dls = d.deadlines, open = dls.filter(function (x) { return x.status === "open"; }), pend = dls.filter(function (x) { return x.status === "pending"; }), done = dls.filter(function (x) { return x.status === "done"; });
     var next = open[0], name = m.first_name || "there";
-    var tabs = [["home", "Home"], ["deadlines", "Deadlines", open.length + pend.length], ["documents", "Documents", d.documents.length]];
+    var tabs = [["home", "Home"], ["deadlines", "Deadlines", open.length + pend.length], ["records", "Records", d.documents.length], ["tax", "Tax payments", d.tax_payments.filter(function (t) { return t.status === "due"; }).length]];
     var body = "";
     if (state.tab === "home") {
       body = "<h1>Hi, " + esc(name) + "</h1><p class=\"faint\">" + esc(m.business_name || "Your business") + (m.state ? " · " + esc(m.state) : "") + " · " + esc(PLAN[m.plan] || "Free") + " plan</p>" +
-        '<div class="tiles"><div class="tile"><b>' + open.length + "</b><span>Open deadlines</span></div><div class=\"tile\"><b>" + (next ? when(next.due_date) : "–") + "</b><span>" + (next ? "Next: " + esc(next.title) : "Nothing coming up") + '</span></div><div class="tile"><b>' + d.documents.length + "</b><span>Documents filed</span></div></div>" +
+        '<div class="tiles"><div class="tile"><b>' + open.length + "</b><span>Open deadlines</span></div><div class=\"tile\"><b>" + (next ? when(next.due_date) : "–") + "</b><span>" + (next ? "Next: " + esc(next.title) : "Nothing coming up") + '</span></div><div class="tile"><b>' + d.documents.length + "</b><span>Records kept</span></div></div>" +
         (pend.length ? '<h2>Waiting on you</h2><div class="list">' + pend.map(dlRow).join("") + "</div>" : "") +
         '<div class="section"><h2>File something</h2><p class="faint">Text a photo of a receipt, bill or piece of mail to Cadence and it is filed here automatically.</p></div>';
     } else if (state.tab === "deadlines") {
@@ -59,15 +65,57 @@
         (pend.length || open.length ? '<div class="list">' + pend.concat(open).map(dlRow).join("") + "</div>" : '<div class="empty">No deadlines yet. Add one below, or text me a photo of a bill.</div>') +
         '<form class="add" id="add"><input name="title" placeholder="e.g. Pay credit card" maxlength="120" aria-label="Title"/><input name="due_date" type="date" aria-label="Due date"/><input name="amount_dollars" placeholder="$ amount" inputmode="decimal" aria-label="Amount"/><button class="btn" type="submit">Add</button></form>' +
         (done.length ? '<div class="section"><h2>Done</h2><div class="list">' + done.map(dlRow).join("") + "</div></div>" : "");
+    } else if (state.tab === "records") {
+      var docsF = d.documents.filter(function (x) { return (state.fy === "all" || String(x.tax_year || "none") === state.fy) && (state.ff === "all" || (x.folder || "other") === state.ff); });
+      var years = {}; d.documents.forEach(function (x) { years[x.tax_year || "none"] = 1; });
+      var yk = Object.keys(years).sort(function (p, q) { return p === "none" ? 1 : q === "none" ? -1 : q - p; });
+      var groups = {}; docsF.forEach(function (x) { (groups[x.tax_year || "none"] = groups[x.tax_year || "none"] || []).push(x); });
+      body = "<h2>Records</h2><p class=\"faint\">Keep receipts, tax papers and anything else you need to hold on to. Many people keep tax records for at least three years; ask your tax professional how long to keep yours.</p>" +
+        '<form class="upload" id="up"><div><label class="f">Choose files<input name="files" type="file" multiple accept="image/*,application/pdf" aria-label="Files to add"/></label><span class="faint">Photos or PDFs, up to 10 MB each.</span></div>' +
+        '<label class="f">Tax year<select name="tax_year">' + yearOpts("", "No year") + '</select></label><label class="f">Folder<select name="folder">' + folderOpts("tax") + '</select></label><button class="btn" type="submit">Add to my records</button></form>' +
+        '<div class="filters"><label class="f">Year<select data-act="fy" aria-label="Filter by year"><option value="all">All years</option>' + yk.map(function (k) { return '<option value="' + k + '"' + (state.fy === k ? " selected" : "") + ">" + (k === "none" ? "No year" : k) + "</option>"; }).join("") + '</select></label>' +
+        '<label class="f">Folder<select data-act="ff" aria-label="Filter by folder"><option value="all">All folders</option>' + FOLDERS.map(function (f) { return '<option value="' + f[0] + '"' + (state.ff === f[0] ? " selected" : "") + ">" + f[1] + "</option>"; }).join("") + "</select></label></div>" +
+        (docsF.length ? Object.keys(groups).sort(function (p, q) { return p === "none" ? 1 : q === "none" ? -1 : q - p; }).map(function (k) {
+          return '<div class="section"><h2>' + (k === "none" ? "No year" : k) + '</h2><div class="docs">' + groups[k].map(function (x) {
+            var name = x.title || x.vendor || KIND[x.doc_type || x.category] || "Document";
+            return '<div class="doc"><strong class="wrap">' + esc(name) + (x.needs_review ? ' <span class="pill warn">Review</span>' : "") + '</strong><span class="faint">' + esc(folderName(x.folder)) + (x.vendor && x.vendor !== name ? " · " + esc(x.vendor) : "") + " · " + fdate(x.doc_date || x.created_at) + (x.amount_cents != null ? " · " + usd(x.amount_cents) : "") + "</span>" +
+              (x.summary ? '<span class="faint wrap">' + esc(x.summary) + "</span>" : "") + (x.due_date ? '<span class="faint">Due ' + fdate(x.due_date) + "</span>" : "") +
+              '<div class="mini"><select data-act="dyear" data-id="' + x.id + '" aria-label="Tax year of ' + esc(name) + '">' + yearOpts(x.tax_year, "No year") + '</select><select data-act="dfolder" data-id="' + x.id + '" aria-label="Folder of ' + esc(name) + '">' + folderOpts(x.folder || "other") + "</select></div><div>" +
+              (x.link ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener noreferrer">Open link</a>' : '<a href="/app/api/documents/' + x.id + '/file" target="_blank" rel="noopener">View</a>') + ' · <button class="link" data-act="ddel" data-id="' + x.id + '">Delete</button></div></div>';
+          }).join("") + "</div></div>";
+        }).join("") : '<div class="empty">' + (d.documents.length ? "Nothing matches those filters." : "Nothing here yet. Add old receipts and tax papers above, or text a photo or link to Cadence.") + "</div>");
     } else {
-      body = "<h2>Documents</h2>" + (d.documents.length ? '<div class="docs">' + d.documents.map(function (x) {
-        return '<div class="doc"><strong>' + esc(KIND[x.doc_type || x.category] || "Document") + (x.needs_review ? ' <span class="pill warn">Review</span>' : "") + "</strong>" + (x.vendor ? "<span class=\"wrap\">" + esc(x.vendor) + "</span>" : "") +
-          '<span class="faint">' + fdate(x.doc_date || x.created_at) + (x.amount_cents != null ? " · " + usd(x.amount_cents) : "") + "</span>" + (x.summary ? '<span class="faint wrap">' + esc(x.summary) + "</span>" : "") +
-          (x.due_date ? '<span class="faint">Due ' + fdate(x.due_date) + "</span>" : "") + '<a href="/app/api/documents/' + x.id + '/file" target="_blank" rel="noopener">View photo</a></div>';
-      }).join("") + "</div>" : '<div class="empty">Nothing filed yet. Text a photo to Cadence and it shows up here.</div>');
+      var tp = d.tax_payments, proofDocs = d.documents.filter(function (x) { return !x.link; });
+      var where = { federal: 'Check your <a href="https://www.irs.gov/payments/view-your-tax-account" target="_blank" rel="noopener noreferrer">IRS Online Account</a> (about two business days after paying) or your bank statement.', state: "Check your state revenue department's website or your bank statement.", local: "Check with your city or county tax office or your bank statement.", other: "Check your bank statement or the agency you paid." };
+      body = "<h2>Tax payments</h2><p class=\"faint\">FileFirm keeps your proof in one place. Only you can confirm a payment with the IRS or your state, so the last step is yours.</p>" +
+        (tp.length ? '<div class="list">' + tp.map(function (t) {
+          var pill = t.status === "verified" ? '<span class="pill ok">Verified by you ' + fdate(t.verified_on) + "</span>" : t.status === "paid" ? '<span class="pill warn">Paid, not yet verified</span>' : '<span class="pill">' + (t.due_date ? "Due " + fdate(t.due_date) : "Due") + "</span>";
+          var proof = '<select data-act="tproof" data-id="' + t.id + '" aria-label="Proof for ' + esc(t.title) + '"><option value="">No proof attached</option>' + proofDocs.map(function (x) { return '<option value="' + x.id + '"' + (x.id === t.proof_document_id ? " selected" : "") + ">" + esc(x.title || x.vendor || "Record " + x.id) + "</option>"; }).join("") + "</select>";
+          return '<div class="row" style="align-items:flex-start"><div class="main"><strong class="wrap">' + esc(t.title) + "</strong><span class=\"faint\">" + esc(t.jurisdiction) + (t.tax_year ? " · " + t.tax_year : "") + (t.amount_cents != null ? " · " + usd(t.amount_cents) : "") + (t.paid_on ? " · paid " + fdate(t.paid_on) : "") + "</span>" +
+            (t.status === "paid" ? '<span class="faint" style="display:block">' + where[t.jurisdiction] + "</span>" : "") + '<div class="mini">' + proof + "</div></div><div style=\"text-align:right;display:grid;gap:6px;justify-items:end\">" + pill +
+            (t.status === "due" ? '<button class="btn small" data-act="tst" data-st="paid" data-id="' + t.id + '">Mark paid</button>' : t.status === "paid" ? '<button class="btn small" data-act="tst" data-st="verified" data-id="' + t.id + '">I checked it in my account</button>' : "") +
+            (t.status !== "due" ? '<button class="link" data-act="tst" data-st="due" data-id="' + t.id + '">Undo</button>' : "") + ' <button class="link" data-act="tdel" data-id="' + t.id + '">Delete</button></div></div>';
+        }).join("") + "</div>" : '<div class="empty">No tax payments yet. Add the ones you owe or have made.</div>') +
+        '<form class="add tax" id="addtax"><input name="title" placeholder="e.g. 2026 Q4 estimated tax" maxlength="120" aria-label="Name"/><select name="jurisdiction" aria-label="Who"><option value="federal">Federal</option><option value="state">State</option><option value="local">Local</option><option value="other">Other</option></select><select name="tax_year" aria-label="Tax year">' + yearOpts(new Date().getFullYear(), "No year") + '</select><input name="due_date" type="date" aria-label="Due date"/><input name="amount_dollars" placeholder="$ amount" inputmode="decimal" aria-label="Amount"/><button class="btn" type="submit">Add</button></form>';
     }
     root.innerHTML = '<div class="top"><div class="brand">File<span>Firm</span></div><div class="who"><span>' + esc(m.first_name || m.phone) + '</span><button class="link" data-act="logout">Log out</button></div></div><div class="wrapper"><div class="tabs" role="tablist">' +
       tabs.map(function (t) { return '<button class="tab" role="tab" data-act="tab" data-tab="' + t[0] + '" aria-selected="' + (state.tab === t[0]) + '">' + t[1] + (t[2] ? '<span class="n">' + t[2] + "</span>" : "") + "</button>"; }).join("") + '</div><div class="sheet">' + body + "</div></div>";
+    var up = document.getElementById("up");
+    if (up) up.onsubmit = async function (ev) {
+      ev.preventDefault(); var f = ev.target, files = Array.prototype.slice.call(f.files.files), btn = f.querySelector("button");
+      if (!files.length) return toast("Choose a file first.", true);
+      btn.disabled = true; var ok = 0;
+      for (var i = 0; i < files.length; i++) {
+        var file = files[i]; toast("Adding " + (i + 1) + " of " + files.length + "…");
+        if (file.size > 10 * 1024 * 1024) { toast(file.name + " is over 10 MB.", true); continue; }
+        try { await api("POST", "/documents", { filename: file.name, type: file.type, data: await b64(file), tax_year: f.tax_year.value, folder: f.folder.value }); ok++; }
+        catch (e) { toast(file.name + ": " + e.message, true); await new Promise(function (r) { setTimeout(r, 1800); }); }
+      }
+      if (ok) toast("Added " + ok + (ok === 1 ? " file." : " files.")); await load();
+    };
+    var addtax = document.getElementById("addtax");
+    if (addtax) addtax.onsubmit = function (ev) { ev.preventDefault(); var f = ev.target;
+      api("POST", "/tax-payments", { title: f.title.value, jurisdiction: f.jurisdiction.value, tax_year: f.tax_year.value, due_date: f.due_date.value, amount_dollars: f.amount_dollars.value }).then(function () { toast("Added."); return load(); }).catch(function (e) { toast(e.message, true); }); };
     var add = document.getElementById("add");
     if (add) add.onsubmit = function (ev) { ev.preventDefault(); var f = ev.target;
       api("POST", "/deadlines", { title: f.title.value, due_date: f.due_date.value, amount_dollars: f.amount_dollars.value }).then(function () { toast("Added."); return load(); }).catch(function (e) { toast(e.message, true); }); };
@@ -76,7 +124,19 @@
     var el = ev.target.closest("[data-act]"); if (!el) return; var a = el.dataset.act;
     if (a === "tab") { state.tab = el.dataset.tab; view(); }
     else if (a === "logout") { api("POST", "/logout", {}).then(function () { state.data = null; renderLogin(); }); }
+    else if (a === "ddel") { if (confirm("Delete this record? This can't be undone.")) api("DELETE", "/documents/" + el.dataset.id).then(function () { toast("Deleted."); return load(); }).catch(function (e) { toast(e.message, true); }); }
+    else if (a === "tdel") { if (confirm("Delete this tax payment?")) api("DELETE", "/tax-payments/" + el.dataset.id).then(function () { return load(); }).catch(function (e) { toast(e.message, true); }); }
+    else if (a === "tst") { api("PATCH", "/tax-payments/" + el.dataset.id, { status: el.dataset.st }).then(function () { return load(); }).catch(function (e) { toast(e.message, true); }); }
     else if (a === "dl") { api("PATCH", "/deadlines/" + el.dataset.id, { status: el.dataset.st }).then(function () { return load(); }).catch(function (e) { toast(e.message, true); }); }
+  });
+  document.addEventListener("change", function (ev) {
+    var el = ev.target.closest("select[data-act]"); if (!el) return; var a = el.dataset.act, id = el.dataset.id;
+    var done = function () { return load(); }, bad = function (e) { toast(e.message, true); load(); };
+    if (a === "fy") { state.fy = el.value; view(); }
+    else if (a === "ff") { state.ff = el.value; view(); }
+    else if (a === "dyear") api("PATCH", "/documents/" + id, { tax_year: el.value }).then(done).catch(bad);
+    else if (a === "dfolder") api("PATCH", "/documents/" + id, { folder: el.value }).then(done).catch(bad);
+    else if (a === "tproof") api("PATCH", "/tax-payments/" + id, { proof_document_id: el.value === "" ? null : Number(el.value) }).then(function () { toast("Saved."); return load(); }).catch(bad);
   });
   function load() {
     return api("GET", "/me").then(function (d) { state.data = d; view(); }).catch(function (e) { if (e.status === 401) renderLogin(); else root.innerHTML = '<p class="loading">' + esc(e.message) + "</p>"; });

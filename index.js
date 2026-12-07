@@ -2,6 +2,7 @@ const express = require("express");
 const twilio = require("twilio");
 const docs = require("./docs");
 const reminders = require("./reminders");
+const links = require("./links");
 const memberApp = require("./member");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
@@ -427,6 +428,22 @@ app.post("/sms", async (req, res) => {
     } catch (err) {
       console.error("Photo save error:", err);
       return reply(res, "Got your photo. I'm having a little trouble filing it right now. Try again in a minute.");
+    }
+  }
+
+  // ── A link texted in — open it safely, read it, file it ─────────────
+  if (!hasPhoto && step >= 12) {
+    const urls = links.extractUrls(body);
+    if (urls.length) {
+      reply(res, urls.length > 1 ? "Got your links. I'm opening them now. 🔗" : "Got it. I'm opening that link now. 🔗");
+      setImmediate(async () => {
+        try {
+          const r = await links.fileLinks({ supabase, phone: from, urls });
+          const msg = r.filed.concat(r.notes).join("\n\n") || "I couldn't open that link.";
+          await twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN).messages.create({ body: msg, from: process.env.TWILIO_PHONE_NUMBER, to: from });
+        } catch (err) { console.error("Link filing error:", err.message); }
+      });
+      return;
     }
   }
 
