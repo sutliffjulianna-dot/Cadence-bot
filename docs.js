@@ -24,14 +24,14 @@ async function downloadMedia(url, { sid, token, fetchImpl = fetch }) {
   return buf;
 }
 
-async function storeDocument({ supabase, phone, buffer, mime }) {
+async function storeDocument({ supabase, phone, buffer, mime, source = "sms", extra = {} }) {
   const ext = EXT[mime] || "bin";
   const digits = String(phone).replace(/\D/g, "");
   const path = `${digits}/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
   const up = await supabase.storage.from(BUCKET).upload(path, buffer, { contentType: mime, upsert: false });
   if (up.error) throw new Error("storage upload failed: " + up.error.message);
   const ins = await supabase.from("documents").insert({
-    member_phone: phone, media_type: mime, source: "sms", status: "received", storage_path: path, file_size: buffer.length,
+    member_phone: phone, media_type: mime, source, status: "received", storage_path: path, file_size: buffer.length, ...extra,
     created_at: new Date().toISOString(),
   }).select("id").single();
   if (ins.error) throw new Error("could not record document: " + ins.error.message);
