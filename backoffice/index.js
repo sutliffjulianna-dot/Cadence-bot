@@ -275,7 +275,36 @@ function createBackOffice(opts) {
     const docList = (await c.query(`select id, coalesce(doc_type, category) as kind, vendor, to_char(doc_date,'YYYY-MM-DD') as doc_date, amount_cents,
         to_char(due_date,'YYYY-MM-DD') as due_date, summary, status, needs_review, created_at
         from documents where member_phone = $1 order by created_at desc limit 25`, [phone])).rows;
-    return { member: m, invitees, invitedBy, followups, documents, docList };
+    const deadlines = (await c.query(`select id, title, kind, to_char(due_date,'YYYY-MM-DD') as due_date, amount_cents, status, note, last_reminded_at
+        from deadlines where member_phone = $1 and status in ('open','pending','done') order by (status = 'done'), due_date limit 40`, [phone])).rows;
+    return { member: m, invitees, invitedBy, followups, documents, docList, deadlines };
+  });
+
+  api("post", "/members/:phone/deadlines", async (req, res, c, user) => {
+    const phone = phoneOr400(req.params.phone, "phone");
+    const b = req.body || {};
+    const title = textOrNull(b.title);
+    if (!title) throw bad("Give the deadline a title.");
+    const due = asDate(b.due_date, "due_date");
+    if (!due) throw bad("Pick a due date.");
+    const cents = b.amount_dollars === "" || b.amount_dollars == null ? null : Math.round(Number(b.amount_dollars) * 100);
+    if (cents != null && (!Number.isFinite(cents) || cents < 0)) throw bad("Amount must be a positive number.");
+    if (!(await c.query("select 1 from members where phone = $1", [phone])).rows.length) throw new HttpError(404, "No such member.");
+    const r = await c.query(`insert into deadlines (member_phone, title, kind, due_date, amount_cents, note, status) values ($1,$2,'manual',$3,$4,$5,'open')
+      on conflict (member_phone, title, due_date) do nothing returning id`, [phone, title.slice(0, 120), due, cents, textOrNull(b.note)]);
+    if (!r.rows.length) throw new HttpError(409, "That deadline already exists.");
+    await audit(c, user, "deadline.add", phone, { title, due });
+    return { ok: true, id: r.rows[0].id };
+  });
+  api("patch", "/deadlines/:id", async (req, res, c, user) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) throw bad("Bad deadline id.");
+    const st = (req.body || {}).status;
+    if (!["open", "done", "dismissed"].includes(st)) throw bad("Status must be open, done or dismissed.");
+    const r = await c.query(`update deadlines set status = $2, completed_at = case when $2 = 'done' then now() else null end where id = $1 returning member_phone`, [id, st]);
+    if (!r.rows.length) throw new HttpError(404, "No such deadline.");
+    await audit(c, user, "deadline." + st, r.rows[0].member_phone, { id });
+    return { ok: true };
   });
 
   api("patch", "/members/:phone", async (req, res, c, user) => {
