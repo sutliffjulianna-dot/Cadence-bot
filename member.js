@@ -92,13 +92,13 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
       const phone = req.phone;
       const { data: m } = await supabase.from("members").select("phone,first_name,business_name,state,entity_type,plan,plan_source,comp_until,subscription_status,opted_out").eq("phone", phone).maybeSingle();
       if (!m) { setCookie(res, "", 0); return res.status(401).json({ error: "Please log in." }); }
-      const docsQ = await supabase.from("documents").select("id,doc_type,category,vendor,doc_date,amount_cents,due_date,summary,status,needs_review,media_type,created_at").eq("member_phone", phone);
+      const docsQ = await supabase.from("documents").select("id,doc_type,category,vendor,doc_date,amount_cents,due_date,summary,status,needs_review,media_type,source,media_url,created_at").eq("member_phone", phone);
       const dlQ = await supabase.from("deadlines").select("id,title,kind,due_date,amount_cents,status,note,completed_at").eq("member_phone", phone);
       const docs = (docsQ.data || []).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).slice(0, 200);
       const dls = (dlQ.data || []).filter((d) => d.status !== "dismissed").sort((a, b) => (a.due_date > b.due_date ? 1 : -1));
       const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] === undefined ? null : o[k]]));
       const member = pick(m, ["phone", "first_name", "business_name", "state", "entity_type", "plan", "plan_source", "comp_until", "subscription_status"]);
-      const documents = docs.map((x) => pick(x, ["id", "doc_type", "category", "vendor", "doc_date", "amount_cents", "due_date", "summary", "status", "needs_review", "media_type", "created_at"]));
+      const documents = docs.map((x) => ({ ...pick(x, ["id", "doc_type", "category", "vendor", "doc_date", "amount_cents", "due_date", "summary", "status", "needs_review", "media_type", "source", "created_at"]), link: x.source === "link" && /^https:\/\//.test(x.media_url || "") ? x.media_url : null }));
       const deadlines = dls.map((x) => pick(x, ["id", "title", "kind", "due_date", "amount_cents", "status", "note", "completed_at"]));
       res.json({ member, documents, deadlines });
     } catch (e) { console.error("[member] me:", e.message); res.status(500).json({ error: "Could not load your dashboard." }); }

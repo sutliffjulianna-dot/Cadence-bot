@@ -63,8 +63,8 @@
       body = "<h2>Documents</h2>" + (d.documents.length ? '<div class="docs">' + d.documents.map(function (x) {
         return '<div class="doc"><strong>' + esc(KIND[x.doc_type || x.category] || "Document") + (x.needs_review ? ' <span class="pill warn">Review</span>' : "") + "</strong>" + (x.vendor ? "<span class=\"wrap\">" + esc(x.vendor) + "</span>" : "") +
           '<span class="faint">' + fdate(x.doc_date || x.created_at) + (x.amount_cents != null ? " · " + usd(x.amount_cents) : "") + "</span>" + (x.summary ? '<span class="faint wrap">' + esc(x.summary) + "</span>" : "") +
-          (x.due_date ? '<span class="faint">Due ' + fdate(x.due_date) + "</span>" : "") + '<a href="/app/api/documents/' + x.id + '/file" target="_blank" rel="noopener">View photo</a></div>';
-      }).join("") + "</div>" : '<div class="empty">Nothing filed yet. Text a photo to Cadence and it shows up here.</div>');
+          (x.due_date ? '<span class="faint">Due ' + fdate(x.due_date) + "</span>" : "") + (x.link ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener noreferrer">Open link</a>' : '<a href="/app/api/documents/' + x.id + '/file" target="_blank" rel="noopener">View photo</a>') + '</div>';
+      }).join("") + "</div>" : '<div class="empty">Nothing filed yet. Text a photo or a link to Cadence and it shows up here.</div>');
     }
     root.innerHTML = '<div class="top"><div class="brand">File<span>Firm</span></div><div class="who"><span>' + esc(m.first_name || m.phone) + '</span><button class="link" data-act="logout">Log out</button></div></div><div class="wrapper"><div class="tabs" role="tablist">' +
       tabs.map(function (t) { return '<button class="tab" role="tab" data-act="tab" data-tab="' + t[0] + '" aria-selected="' + (state.tab === t[0]) + '">' + t[1] + (t[2] ? '<span class="n">' + t[2] + "</span>" : "") + "</button>"; }).join("") + '</div><div class="sheet">' + body + "</div></div>";
