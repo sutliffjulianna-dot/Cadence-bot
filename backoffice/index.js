@@ -272,7 +272,10 @@ function createBackOffice(opts) {
     const invitedBy = (await c.query(`select r.id as referral_id, r.inviter_phone, r.source, r.note, p.first_name from referrals r join members p on p.phone = r.inviter_phone where r.invitee_phone = $1`, [phone])).rows[0] || null;
     const followups = (await c.query(`select id, kind, status, to_char(due_date,'YYYY-MM-DD') as due_date, note, created_at, completed_at from registration_followups where member_phone = $1 order by (status in ('done','dismissed')), due_date nulls last, created_at desc`, [phone])).rows;
     const documents = (await c.query("select count(*)::int n from documents where member_phone = $1", [phone])).rows[0].n;
-    return { member: m, invitees, invitedBy, followups, documents };
+    const docList = (await c.query(`select id, coalesce(doc_type, category) as kind, vendor, to_char(doc_date,'YYYY-MM-DD') as doc_date, amount_cents,
+        to_char(due_date,'YYYY-MM-DD') as due_date, summary, status, needs_review, created_at
+        from documents where member_phone = $1 order by created_at desc limit 25`, [phone])).rows;
+    return { member: m, invitees, invitedBy, followups, documents, docList };
   });
 
   api("patch", "/members/:phone", async (req, res, c, user) => {
