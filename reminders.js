@@ -94,6 +94,7 @@ async function markDone(supabase, phone, now = new Date()) {
   const { data } = await supabase.from("deadlines").select("*").eq("member_phone", phone).eq("status", "open").gte("last_reminded_at", since).order("last_reminded_at", { ascending: false }).limit(1);
   if (!data || !data.length) return null;
   await supabase.from("deadlines").update({ status: "done", completed_at: now.toISOString() }).eq("id", data[0].id);
+  if (data[0].kind === "state") await require("./stateDeadlines").rollover(supabase, phone, data[0], now); // next year's annual report
   return data[0];
 }
 
