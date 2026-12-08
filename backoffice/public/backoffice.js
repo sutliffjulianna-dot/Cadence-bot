@@ -78,7 +78,7 @@
   }
 
   /* ───────── views ───────── */
-  var memberFilter = { q: "", status: "", plan: "", activity: "" };
+  var memberFilter = { q: "", status: "", plan: "", activity: "", founder: "" };
 
 
   var INCOME = { ads: "Ads", sponsor: "Sponsor", partner: "Partner", affiliate: "Affiliate", services: "Services", other: "Other" };
@@ -183,11 +183,11 @@
       '<div id="ins"></div><form class="row" data-form="memberfilter"><input class="grow" name="q" type="search" placeholder="Search name, phone, email or business" value="' + esc(memberFilter.q) + '" aria-label="Search members"/>' +
       sel("status", [["", "Any registration status"]].concat(STATUS_OPTS), memberFilter.status, 'aria-label="Registration status"') +
       sel("activity", [["", "All members"], ["active", "Active (texted in 30 days)"], ["inactive", "Inactive (30+ days or never)"]], memberFilter.activity, 'aria-label="Activity"') +
-      sel("plan", [["", "Any plan"], ["free", "Free"], ["filefirm", "FileFirm"], ["pro", "Pro"]], memberFilter.plan, 'aria-label="Plan"') +
+      sel("plan", [["", "Any plan"], ["free", "Free"], ["filefirm", "FileFirm"], ["pro", "Pro"]], memberFilter.plan, 'aria-label="Plan"') + sel("founder", [["", "Everyone"], ["1", "Founders only"]], memberFilter.founder, 'aria-label="Founders"') +
       '<button class="btn" type="submit">Search</button></form><div id="list" class="section" style="margin-top:18px"><p class="faint">Loading…</p></div><div id="ins2"></div>');
     loadInsights();
     try {
-      var qs = "?q=" + encodeURIComponent(memberFilter.q) + "&status=" + memberFilter.status + "&plan=" + memberFilter.plan + "&activity=" + memberFilter.activity;
+      var qs = "?q=" + encodeURIComponent(memberFilter.q) + "&status=" + memberFilter.status + "&plan=" + memberFilter.plan + "&activity=" + memberFilter.activity + (memberFilter.founder ? "&founder=1" : "");
       var d = await api("GET", "/members" + qs);
       if (!d.members.length) { $("#list").innerHTML = '<div class="empty">' + (d.total ? "No members match that search." : "No members yet. They appear here as people sign up.") + "</div>"; return; }
       $("#list").innerHTML = '<p class="faint" style="margin-bottom:8px">Showing ' + d.members.length + " of " + d.total + '</p><div class="tw"><table><thead><tr>' +
@@ -195,19 +195,25 @@
         d.members.map(function (m) {
           return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(m.phone) + '"><td><strong>' + esc(m.first_name || "—") + "</strong>" + (m.business_name ? '<div class="faint">' + esc(m.business_name) + "</div>" : "") + "</td><td>" + esc(m.phone) + "</td><td>" + esc(m.email || "—") +
             "</td><td>" + fdate(m.created_at) + "</td><td>" + memberFor(m.membership_days) + "</td><td>" + fdate(m.business_start_date) + "</td><td>" + lastActive(m.last_active) + "</td><td>" + (m.onboarding_step >= 12 ? pill("Finished", "ok") : pill("Step " + (m.onboarding_step || 0) + " of 12", "warn")) + "</td><td>" + pill(STATUS[m.registration_status] || m.registration_status, STATUS_CLS[m.registration_status]) +
-            "</td><td>" + (m.next_due_date ? pill(fdate(m.next_due_date), dueCls(m.next_due_date)) : "—") + "</td><td>" + fdate(m.last_verified_at) + "</td><td>" + esc(PLAN[m.plan] || m.plan || "Free") + (m.plan_source === "comp" ? " " + pill("Founding", "ok") : "") +
+            "</td><td>" + (m.next_due_date ? pill(fdate(m.next_due_date), dueCls(m.next_due_date)) : "—") + "</td><td>" + fdate(m.last_verified_at) + "</td><td>" + esc(PLAN[m.plan] || m.plan || "Free") + (m.plan_source === "comp" ? " " + pill("Founder", "ok") : "") +
             "</td><td>" + (m.subscription_status ? pill(m.subscription_status, m.subscription_status === "active" || m.subscription_status === "trialing" ? "ok" : "warn") : '<span class="faint">none</span>') + "</td></tr>";
         }).join("") + "</tbody></table></div>";
     } catch (e) { fail(e); }
   }
 
-  function foundingCard(m) {
+  function foundingCard(m, d) {
+    d = d || {};
     if (m.plan_source === "comp") {
-      return '<div class="card"><h2>Founding access</h2><p>Free FileFirm access that you gave' + (m.comp_until ? " until <strong>" + fdate(m.comp_until) + "</strong>" : ", with no end date") + ". It does not count as revenue.</p>" +
-        (m.comp_note ? '<p class="faint wrap">' + esc(m.comp_note) + "</p>" : "") + '<div style="margin-top:10px"><button class="btn small" type="button" data-act="revokefounding" data-phone="' + esc(m.phone) + '">Remove founding access</button></div></div>';
+      var sent = d.founderMessageSentAt;
+      return '<div class="card"><h2>Founder ' + pill("Founder", "ok") + '</h2><p>Free FileFirm access that you gave' + (m.comp_until ? " until <strong>" + fdate(m.comp_until) + "</strong>" : ", with no end date") + ". It does not count as revenue.</p>" +
+        (m.comp_note ? '<p class="faint wrap">' + esc(m.comp_note) + "</p>" : "") +
+        '<h3 style="margin-top:14px">Founder message</h3><p class="faint">What this member receives by text:</p><div class="code" style="white-space:pre-wrap;margin:8px 0">' + esc(d.founderMessage || "") + "</div>" +
+        '<div class="row"><button class="btn small" type="button" data-act="sendfounder" data-phone="' + esc(m.phone) + '"' + (d.canText ? "" : " disabled") + ">" + (sent ? "Send it again" : "Send founder message") + '</button><button class="btn ghost small" type="button" data-act="copy" data-text="' + esc(d.founderMessage || "") + '">Copy text</button>' +
+        (sent ? '<span class="faint">Last sent ' + fdate(sent) + "</span>" : '<span class="faint">Not sent yet</span>') + (d.canText ? "" : '<span class="faint">Texting is not set up on the server.</span>') + "</div>" +
+        '<div style="margin-top:14px"><button class="btn ghost small" type="button" data-act="revokefounding" data-phone="' + esc(m.phone) + '">Remove founder access</button></div></div>';
     }
-    return '<form class="card" data-form="founding" data-phone="' + esc(m.phone) + '" style="display:grid;gap:10px"><h2>Founding access</h2><p class="faint">Give this member free FileFirm access. It uses one of your limited founding spots; removing it frees the spot.</p>' +
-      '<label class="f">Ends on (optional)<input name="until" type="date"/></label><label class="f">Note (optional)<input name="note" placeholder="Why or who"/></label><div><button class="btn small" type="submit">Give founding access</button></div></form>';
+    return '<form class="card" data-form="founding" data-phone="' + esc(m.phone) + '" style="display:grid;gap:10px"><h2>Founder access</h2><p class="faint">Make this member a Founder: free FileFirm access that uses one of your limited founding spots. Removing it frees the spot.</p>' +
+      '<label class="f">Ends on (optional)<input name="until" type="date"/></label><label class="f">Note (optional)<input name="note" placeholder="Why or who"/></label><div><button class="btn small" type="submit">Make a Founder</button></div></form>';
   }
   function docsCard(d) {
     var list = d.docList || [];
@@ -245,7 +251,7 @@
       }).join("") + "</tbody></table></div>" : '<div class="empty">No follow-ups.</div>';
 
       shell("members", '<p><a href="#/members">← All members</a></p><div class="spread"><div><div class="eyebrow">Member</div><h1>' + esc(m.first_name || m.phone) + '</h1><p class="faint">' + esc(m.phone) + (m.email ? " · " + esc(m.email) : "") + "</p></div>" +
-        '<div class="row">' + pill(STATUS[m.registration_status], STATUS_CLS[m.registration_status]) + pill(PLAN[m.plan] || "Free") + (m.plan_source === "comp" ? pill("Founding member", "ok") : "") + "</div></div>" +
+        '<div class="row">' + pill(STATUS[m.registration_status], STATUS_CLS[m.registration_status]) + pill(PLAN[m.plan] || "Free") + (m.plan_source === "comp" ? pill("Founder", "ok") : "") + "</div></div>" +
         '<div class="two section"><form class="card" data-form="member" data-phone="' + esc(m.phone) + '" style="display:grid;gap:12px"><h2>Record</h2>' +
         '<dl class="kv"><dt>Joined</dt><dd>' + fdate(m.created_at) + ' <span class="faint">— the real signup date; never edited</span></dd><dt>Member for</dt><dd>' + memberFor(m.membership_days) + '</dd><dt>Last verified</dt><dd>' + fdate(m.last_verified_at) + ' <button class="link" type="button" data-act="verify" data-phone="' + esc(m.phone) + '">Mark verified today</button></dd></dl>' +
         field("first_name", "First name", "text", m.first_name) + field("email", "Email", "email", m.email) + field("business_name", "Business name", "text", m.business_name) +
@@ -254,7 +260,7 @@
         '<label class="f">Registration status' + sel("registration_status", STATUS_OPTS, m.registration_status) + "</label>" +
         '<label class="f">Your notes<textarea name="admin_notes">' + esc(m.admin_notes || "") + '</textarea></label><div><button class="btn" type="submit">Save changes</button></div></form>' +
 
-        '<div style="display:grid;gap:18px;align-content:start">' + foundingCard(m) + deadlinesCard(m, d) + docsCard(d) + '<div class="card"><h2>Billing</h2><dl class="kv"><dt>Plan</dt><dd>' + esc(PLAN[m.plan] || "Free") + "</dd><dt>Subscription</dt><dd>" + esc(m.subscription_status || "none") + (m.cancel_at_period_end ? " (ends at period end)" : "") + "</dd><dt>Stripe price</dt><dd>" + esc(m.price_id || "—") + "</dd><dt>Current period ends</dt><dd>" + fdate(m.current_period_end) + "</dd></dl>" +
+        '<div style="display:grid;gap:18px;align-content:start">' + foundingCard(m, d) + deadlinesCard(m, d) + docsCard(d) + '<div class="card"><h2>Billing</h2><dl class="kv"><dt>Plan</dt><dd>' + esc(PLAN[m.plan] || "Free") + "</dd><dt>Subscription</dt><dd>" + esc(m.subscription_status || "none") + (m.cancel_at_period_end ? " (ends at period end)" : "") + "</dd><dt>Stripe price</dt><dd>" + esc(m.price_id || "—") + "</dd><dt>Current period ends</dt><dd>" + fdate(m.current_period_end) + "</dd></dl>" +
         '<form class="row" data-form="stripelink" data-phone="' + esc(m.phone) + '" style="margin-top:12px"><input class="grow" name="stripe_customer_id" placeholder="Stripe customer id (cus_…)" value="' + esc(m.stripe_customer_id || "") + '" aria-label="Stripe customer id"/><button class="btn small" type="submit">Link</button></form></div>' +
         '<div class="card"><h2>Referrals</h2><p class="faint">Their personal link — a signup through it is recorded here, but never counts as a reward on its own.</p><div class="row" style="margin:8px 0 14px"><input class="grow" readonly value="' + esc(link) + '" aria-label="Referral link"/><button class="btn small" data-act="copy" data-text="' + esc(link) + '">Copy</button></div>' +
         "<h3>Invited by</h3><p>" + (d.invitedBy ? '<a href="#/members/' + encodeURIComponent(d.invitedBy.inviter_phone) + '">' + esc(d.invitedBy.first_name || d.invitedBy.inviter_phone) + "</a> " + pill(d.invitedBy.source === "manual" ? "Added by you" : "Referral link") : '<span class="faint">No one on record.</span>') + "</p>" +
@@ -371,10 +377,10 @@
         setSession(r.data); location.hash = "#/dashboard"; return route();
       }
       if (kind === "income") { await api("POST", "/income", d); await viewDashboard(); return notify("Income recorded."); }
-      if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "", activity: d.activity || "" }; return viewMembers(); }
+      if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "", activity: d.activity || "", founder: d.founder || "" }; return viewMembers(); }
       if (kind === "member") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone), d); await viewMember(f.dataset.phone); return notify("Saved."); }
       if (kind === "stripelink") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone) + "/stripe", d); await viewMember(f.dataset.phone); return notify("Stripe customer linked."); }
-      if (kind === "founding") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/founding", { until: d.until || null, note: d.note || null }); await viewMember(f.dataset.phone); return notify("Founding access given."); }
+      if (kind === "founding") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/founding", { until: d.until || null, note: d.note || null }); await viewMember(f.dataset.phone); return notify("Member is now a Founder."); }
       if (kind === "deadline") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/deadlines", { title: d.title, due_date: d.due_date, amount_dollars: d.amount_dollars || null }); await viewMember(f.dataset.phone); return notify("Deadline added."); }
       if (kind === "followup") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/followups", { note: d.note, due_date: d.due_date || null }); await viewMember(f.dataset.phone); return notify("Follow-up added."); }
       if (kind === "invitedby") { await api("POST", "/referrals", { inviter_phone: d.inviter_phone, invitee_phone: f.dataset.invitee, note: d.note, replace: true }); await viewMember(f.dataset.invitee); return notify("Referral recorded."); }
@@ -405,7 +411,8 @@
       if (a === "signout") { setSession(null); return renderLogin(); }
       if (a === "delincome") { if (!confirm("Remove this income entry?")) return; await api("DELETE", "/income/" + el.dataset.id); await viewDashboard(); return notify("Removed."); }
       if (a === "open") { location.hash = "#/members/" + encodeURIComponent(el.dataset.phone); return; }
-      if (a === "revokefounding") { if (!confirm("Remove founding access? They go back to the free plan.")) return; await api("DELETE", "/members/" + encodeURIComponent(el.dataset.phone) + "/founding"); await viewMember(el.dataset.phone); return notify("Founding access removed."); }
+      if (a === "sendfounder") { if (!confirm("Text this member the founder message now?")) return; var again = el.textContent.indexOf("again") >= 0; await api("POST", "/members/" + encodeURIComponent(el.dataset.phone) + "/founding/message", { again: again }); await viewMember(el.dataset.phone); return notify("Founder message sent."); }
+      if (a === "revokefounding") { if (!confirm("Remove founder access? They go back to the free plan.")) return; await api("DELETE", "/members/" + encodeURIComponent(el.dataset.phone) + "/founding"); await viewMember(el.dataset.phone); return notify("Founder access removed."); }
       if (a === "verify") { await api("PATCH", "/members/" + encodeURIComponent(el.dataset.phone), { verify: true }); await viewMember(el.dataset.phone); return notify("Marked verified today."); }
       if (a === "copy") { try { await navigator.clipboard.writeText(el.dataset.text); notify("Copied."); } catch (e) { notify("Select the text and copy it manually.", "bad"); } return; }
       if (a === "delref") { if (!confirm("Remove this referral? Any rewards attached to it are removed too.")) return; await api("DELETE", "/referrals/" + el.dataset.id); await viewReferrals(); return notify("Removed."); }
