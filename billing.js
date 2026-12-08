@@ -165,7 +165,7 @@ function pricingHtml(prices) {
     <ul><li>Quick setup by text</li><li>Your business snapshot, tax set-aside estimate and state filing help</li><li>Deadlines you add are texted at 30, 7 and 1 day</li><li>Your own dashboard login</li></ul>
     <a class="btn ghost" href="/">Get started free</a></div>
   <div class="plan main"><div class="tag">Most people</div><h2>FileFirm</h2><div class="price">${money(f)}<small>/month</small></div>
-    <ul><li>Everything in Free</li><li>Text a photo of a receipt, bill or mail and it is read and filed</li><li>Text a link and it is opened, read and filed</li><li>Records by year and folder, ready for tax time</li><li>Due dates found on your paperwork become reminders</li><li>Tax payment tracker with proof you attach</li></ul>
+    <ul><li>Everything in Free</li><li>Text a photo of a receipt, bill or mail and it is read and filed</li><li>Text a link and it is opened, read and filed</li><li>Records by year and folder, ready for tax time</li><li>Save a month or a year to your phone or computer, or print a statement for your tax preparer</li><li>Due dates found on your paperwork become reminders</li><li>Tax payment tracker with proof you attach</li></ul>
     <div id="buy">
       <form class="txt" id="textlink" novalidate><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Your mobile number" aria-label="Your mobile number" required/><button class="btn" type="submit">Text me a payment link</button></form>
       <div class="msg" id="msg" role="status" aria-live="polite"></div>
@@ -174,6 +174,7 @@ function pricingHtml(prices) {
     <ul><li>Everything in FileFirm</li><li>${pro ? "Extra support for growing businesses" : "We are finishing this plan. It is not open for purchase yet."}</li></ul>
     ${pro ? `<button class="btn ghost" id="buypro" type="button">Choose Pro</button>` : `<div class="soon">Not open yet</div>`}</div>
 </div>
+<p class="fine"><strong>What FileFirm does not do:</strong> it does not file with your state or the IRS, pay your taxes, or give legal or tax advice. It reminds you, explains what is due, and keeps your records.</p>
 <p class="fine">Billed monthly through Stripe. Cancel any time from your dashboard, and your plan stays active until the end of the month you paid for. Not happy? Ask within 30 days of your first payment at <a href="mailto:${esc(SUPPORT())}">${esc(SUPPORT())}</a> and we refund it. We never store your card. Founding members have FileFirm free, so there is nothing to pay. Questions? Email us or text Cadence at 770-343-3911.</p>
 <script src="/pricing.js"></script>`);
 }
