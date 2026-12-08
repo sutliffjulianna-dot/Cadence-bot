@@ -215,59 +215,8 @@ function getTaxEstimate(revenueRange) {
 }
 
 // ── State annual report dates ────────────────────────────────────────────
-const stateReports = {
-  "alabama": "March 15 (Business Privilege Tax — AL Dept of Revenue)",
-  "alaska": "January 2 every 2 years (Biennial Report — $100 fee)",
-  "arizona": "not required for LLCs",
-  "arkansas": "May 1 (Annual Franchise Tax Report)",
-  "california": "by your anniversary date (Statement of Information — $25 fee)",
-  "colorado": "by your anniversary date (Periodic Report — $10 fee)",
-  "connecticut": "March 31 (Annual Report — $80 fee)",
-  "delaware": "June 1 (Annual Report — $300 fee for corps)",
-  "florida": "May 1 (Annual Report — $138.75 fee)",
-  "georgia": "April 1 (Annual Registration — $50 fee)",
-  "hawaii": "by your anniversary date (Annual Report — $15 fee)",
-  "idaho": "by your anniversary month (Annual Report — no fee)",
-  "illinois": "before your anniversary date (Annual Report — $75 fee)",
-  "indiana": "every 2 years by anniversary date (Biennial Report — $32 fee)",
-  "iowa": "April 1 every 2 years (Biennial Report — $60 fee)",
-  "kansas": "April 15 (Annual Report — $55 fee)",
-  "kentucky": "June 30 (Annual Report — $15 fee)",
-  "louisiana": "by your anniversary date (Annual Report — $35 fee)",
-  "maine": "June 1 (Annual Report — $85 fee)",
-  "maryland": "April 15 (Annual Report — $300 fee)",
-  "massachusetts": "by your anniversary date (Annual Report — $500 fee)",
-  "michigan": "February 15 (Annual Statement — $25 fee)",
-  "minnesota": "December 31 (Annual Renewal — no fee)",
-  "mississippi": "April 15 (Annual Report — no fee)",
-  "missouri": "not required for LLCs",
-  "montana": "April 15 (Annual Report — $15 fee)",
-  "nebraska": "April 1 every 2 years (Biennial Report — $26 fee)",
-  "nevada": "by your anniversary month (Annual List — $350 fee)",
-  "new hampshire": "April 1 (Annual Report — $100 fee)",
-  "new jersey": "by your anniversary month (Annual Report — $75 fee)",
-  "new mexico": "by your anniversary date every 2 years (Biennial Report — $25 fee)",
-  "new york": "by your anniversary month every 2 years (Biennial Statement — $9 fee)",
-  "north carolina": "April 15 (Annual Report — $200 fee)",
-  "north dakota": "August 1 (Annual Report — $50 fee)",
-  "ohio": "by your anniversary date every 2 years (Biennial Report — $99 fee)",
-  "oklahoma": "by your anniversary date (Annual Certificate — $25 fee)",
-  "oregon": "by your anniversary date (Annual Report — $100 fee)",
-  "pennsylvania": "every 10 years (Decennial Report — $70 fee)",
-  "rhode island": "by your anniversary date (Annual Report — $50 fee)",
-  "south carolina": "by your anniversary date (Annual Report — no fee)",
-  "south dakota": "by your anniversary date (Annual Report — $50 fee)",
-  "tennessee": "April 1 (Annual Report — $300 min fee)",
-  "texas": "May 15 (Franchise Tax Report — TX Comptroller)",
-  "utah": "by your anniversary date (Annual Renewal — $18 fee)",
-  "vermont": "March 15 (Annual Report — $45 fee)",
-  "virginia": "by your anniversary date (Annual Registration — $50 fee)",
-  "washington": "by your anniversary date (Annual Report — $71 fee)",
-  "west virginia": "July 1 (Annual Report — $25 fee)",
-  "wisconsin": "by end of anniversary quarter (Annual Report — $25 fee)",
-  "wyoming": "by your anniversary month (Annual Report — $60 min fee)",
-  "washington d.c.": "April 1 every 2 years (Biennial Report — $300 fee)",
-};
+const stateReports = require("./stateReports");
+const stateDeadlines = require("./stateDeadlines");
 
 function getStateReport(state) {
   const key = state.toLowerCase().trim();
@@ -764,12 +713,16 @@ app.post("/sms", twilioGuard, async (req, res) => {
       );
     }
 
+    // Put the next annual report on their list (unless we can't be sure of the date) and tell them honestly.
+    const seeded = await stateDeadlines.seedAnnualReport(supabase, from, { state: user.data.state, entityType: user.data.entityType, registrationDate: user.data.registrationDate, filedThisYear: input === "1" || input.includes("yes") });
+    const seededLine = stateDeadlines.seededText(seeded);
+
     if (input === "3" || input.includes("don't know") || input.includes("not sure")) {
       const reportInfo = getStateReport(user.data.state);
       const alreadyExplained = user.data.annualReport === "needs_info";
       return reply(res,
         alreadyExplained
-          ? `Totally understandable — it can be hard to track. I'll flag it as something to look into.\n\nFor your ${user.data.entityType} in ${user.data.state}: ${reportInfo}\n\nI'll send you a reminder so it doesn't slip through the cracks.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+          ? `Totally understandable — it can be hard to track. I'll flag it as something to look into.\n\nFor your ${user.data.entityType} in ${user.data.state}: ${reportInfo}\n\n${seededLine}\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
           : `No worries — most people don't know about this.\n\nIn ${user.data.state}, your ${user.data.entityType} needs to file ${reportInfo}.\n\nIt's how the state knows your business is still active. Missing it can mean fines or losing your business status.\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
       );
     }
@@ -781,13 +734,13 @@ app.post("/sms", twilioGuard, async (req, res) => {
       user.step = 7;
       await saveUser(user);
       return reply(res,
-        `Got it — I've made a note. Annual reports are important — skipping them can mean fines or losing your business's good standing with the state.\n\nHere's your ${user.data.state} filing guide:\ngetfilefirm.com/guides/${stateSlug}\n\nI'll remind you before your deadline. 📅\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+        `Got it — I've made a note. Annual reports are important — skipping them can mean fines or losing your business's good standing with the state.\n\nHere's your ${user.data.state} filing guide:\ngetfilefirm.com/guides/${stateSlug}\n\n${seededLine}\n\nHave you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
       );
     }
 
     // "Yes filed it" — warm acknowledgment, move on
     return reply(res,
-      `Love to hear it — you're ahead of most. ✓\n\nNext question: have you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
+      `Love to hear it — you're ahead of most. ✓${seeded && seeded.ok ? "\n\nNext year's is on your list for " + new Date(seeded.due_date + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) + "." : ""}\n\nNext question: have you made any estimated tax payments to the IRS this year?\n\n1️⃣ Yes\n2️⃣ No\n3️⃣ I didn't know I had to`
     );
   }
 
