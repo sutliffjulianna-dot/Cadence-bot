@@ -6,6 +6,7 @@ const links = require("./links");
 const legal = require("./legal");
 const memberApp = require("./member");
 const billingLib = require("./billing");
+const { createTwilioGuard } = require("./twilioGuard");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const app = express();
@@ -353,7 +354,11 @@ app.get("/admin/members", (req, res) => {
 // ════════════════════════════════════════════════════════════════════════
 // SMS WEBHOOK — all incoming texts from users
 // ════════════════════════════════════════════════════════════════════════
-app.post("/sms", async (req, res) => {
+// Only Twilio may post here. Default "log" mode checks and logs; set TWILIO_SIGNATURE_MODE=enforce to block fakes.
+const twilioGuard = createTwilioGuard({ authToken: process.env.TWILIO_AUTH_TOKEN, mode: process.env.TWILIO_SIGNATURE_MODE, base: process.env.PUBLIC_URL ? String(process.env.PUBLIC_URL).replace(/\/+$/, "") : "https://getfilefirm.com", urlOverride: process.env.TWILIO_WEBHOOK_URL || null });
+console.log("ENV CHECK — Twilio signature mode:", require("./twilioGuard").modeFrom(process.env.TWILIO_SIGNATURE_MODE));
+
+app.post("/sms", twilioGuard, async (req, res) => {
   const from = req.body.From;
   const body = (req.body.Body || "").trim();
   const input = body.toLowerCase();
