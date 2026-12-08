@@ -10,6 +10,10 @@ function shell(title, active, body) {
 <title>${title} | FileFirm</title>
 <meta name="description" content="${title} for FileFirm, the text-message business assistant."/>
 <link rel="canonical" href="https://getfilefirm.com/${active}"/>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
+<meta name="theme-color" content="#071E3B"/>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;font:16px/1.7 system-ui,-apple-system,"Segoe UI",Inter,sans-serif;color:#0E2644;background:#F4F6FA}
