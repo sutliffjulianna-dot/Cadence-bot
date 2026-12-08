@@ -34,7 +34,7 @@ const MAX_UPLOAD = 10 * 1024 * 1024, MAX_DOCS = 1000;
 const hasMagic = (buf, type) => (UPLOAD_TYPES[type] || []).some((sig) => sig.every((b, i) => buf[i] === b)) && (type !== "image/webp" || buf.slice(8, 12).toString() === "WEBP");
 const isoDate = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x)) ? x : null);
 
-function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }), billing = null }) {
+function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }), billing = null, support = null }) {
   if (!secret) throw new Error("member app needs a secret");
   const router = express.Router();
   const hits = new Map(); // per-IP throttle for code requests and attempts
@@ -101,6 +101,11 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
     if (!billing) return res.status(503).json({ error: "Billing isn't switched on yet." });
     try { res.json({ url: await billing.portalUrl(req.phone) }); } catch (e) { console.error("[member] portal:", e.message); billingErr(res, e); }
   });
+  router.post("/app/api/support", needLogin, async (req, res) => {
+    if (!support) return res.status(503).json({ error: "Support isn't switched on yet. Please email hello@getfilefirm.com." });
+    try { await support.submit({ phone: req.phone, body: (req.body || {}).body, channel: "dashboard" }); res.json({ ok: true, thread: await support.thread(req.phone) }); }
+    catch (e) { console.error("[member] support:", e.message); res.status(e.safe ? e.status : 500).json({ error: e.safe ? e.message : "Could not send that. Please try again, or email hello@getfilefirm.com." }); }
+  });
   router.post("/app/api/logout", (req, res) => { setCookie(res, "", 0); res.json({ ok: true }); });
 
   router.get("/app/api/me", needLogin, async (req, res) => {
@@ -119,7 +124,8 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
       const tpQ = await supabase.from("tax_payments").select("id,title,jurisdiction,tax_year,due_date,amount_cents,status,paid_on,verified_on,proof_document_id,note").eq("member_phone", phone);
       const tax_payments = (tpQ.data || []).sort((a, b) => ((a.due_date || "9999") > (b.due_date || "9999") ? 1 : -1)).map((x) => pick(x, ["id", "title", "jurisdiction", "tax_year", "due_date", "amount_cents", "status", "paid_on", "verified_on", "proof_document_id", "note"]));
       const paid = billing ? billing.hasPaidAccess(m, now()) : true;
-      res.json({ member, documents, deadlines, tax_payments, access: { paid, can_manage: !!m.stripe_customer_id } });
+      const thread = support ? await support.thread(phone) : null;
+      res.json({ member, documents, deadlines, tax_payments, access: { paid, can_manage: !!m.stripe_customer_id }, support: thread });
     } catch (e) { console.error("[member] me:", e.message); res.status(500).json({ error: "Could not load your dashboard." }); }
   });
 
@@ -304,11 +310,11 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
   return router;
 }
 
-function mountMemberApp(app, supabase, twilioSend, billing = null) {
+function mountMemberApp(app, supabase, twilioSend, billing = null, support = null) {
   const secret = process.env.MEMBER_SESSION_SECRET || (process.env.SUPABASE_SERVICE_ROLE_KEY ? crypto.createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY).update("ff-member-session-v1").digest("hex") : null);
   if (!secret) { console.warn("[member] dashboard disabled: no session secret available"); return; }
   app.set("trust proxy", 1);
-  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret, billing }));
+  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret, billing, support }));
 }
 
 module.exports = { createMemberApp, mountMemberApp, normalizePhone, makeSession, readSession };

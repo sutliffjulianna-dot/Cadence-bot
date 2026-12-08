@@ -7,6 +7,7 @@ const legal = require("./legal");
 const memberApp = require("./member");
 const billingLib = require("./billing");
 const { createTwilioGuard } = require("./twilioGuard");
+const supportLib = require("./support");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const app = express();
@@ -48,7 +49,7 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 // Paid access: pricing page, texted pay links, Stripe Checkout and the customer portal.
-let billing = null;
+let billing = null, support = null;
 if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER) {
   const tw = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
   const send = (to, body) => tw.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to });
@@ -60,7 +61,9 @@ if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.e
       billingLib.mountBilling(app, billing, { secret, sendSms: send });
     } else console.warn("[billing] disabled: no signing secret available");
   } catch (err) { console.error("[billing] failed to start (SMS bot is unaffected):", err.message); }
-  memberApp.mountMemberApp(app, supabase, send, billing);
+  // Support inbox: SUPPORT_ALERT_PHONE is the owner's mobile number. Without it, questions are saved and shown in Back Office only.
+  support = supportLib.createSupport({ supabase, send, alertPhone: process.env.SUPPORT_ALERT_PHONE });
+  memberApp.mountMemberApp(app, supabase, send, billing, support);
 }
 
 // Filing photos and links is the paid part. If we cannot tell (database hiccup), let it through rather than block a paying member.
@@ -366,6 +369,12 @@ app.post("/sms", twilioGuard, async (req, res) => {
   console.log(`[sms-in] from=${from} body="${body.substring(0,80)}"`);
   logActivity(from, "inbound");
 
+  // The owner answering a support question by text: "#12 your answer".
+  if (support) {
+    try { const relay = await support.relayFromAdmin(from, body); if (relay) return reply(res, relay.reply); }
+    catch (err) { console.error("Support relay error:", err.message); }
+  }
+
 
   // Handle MMS (photo) — receipt or mail capture
   const hasPhoto = req.body.NumMedia && parseInt(req.body.NumMedia) > 0;
@@ -377,6 +386,36 @@ app.post("/sms", twilioGuard, async (req, res) => {
   } catch (err) {
     console.error("Error getting user:", err);
     return reply(res, "Hey — something went sideways on my end. Give it a minute and try again. 🤝 — Cadence");
+  }
+
+  // ── Support: a question for the owner ────────────────────────────────
+  if (support && !hasPhoto) {
+    try {
+      const fresh = user.data.awaitingSupport && Date.now() - Date.parse(user.data.awaitingSupport) < 30 * 60 * 1000;
+      const photoPending = user.data.lastPhotoReceived && Date.now() - Date.parse(user.data.lastPhotoReceived) < 5 * 60 * 1000;
+      if (supportLib.SUPPORT_WORDS.has(input)) {
+        user.data.awaitingSupport = new Date().toISOString(); await saveUser(user);
+        return reply(res, "Happy to help. Text me your question in your next message and I'll send it straight to Julianna, who answers personally, usually within one business day. Reply CANCEL to skip.");
+      }
+      if (fresh && input === "cancel") {
+        user.data.awaitingSupport = null; await saveUser(user);
+        return reply(res, "No problem. Text SUPPORT any time you want to ask a question. 🤝");
+      }
+      if (fresh && !supportLib.BOT_WORDS.has(input)) {
+        user.data.awaitingSupport = null; await saveUser(user);
+        await support.submit({ phone: from, body, channel: "sms" });
+        return reply(res, "Got it. I sent that to Julianna. She'll text you back from this number, usually within one business day. 🤝");
+      }
+      if (fresh) { user.data.awaitingSupport = null; await saveUser(user); }   // they typed a normal command instead
+      else if (user.step >= 12 && !photoPending && !supportLib.BOT_WORDS.has(input) && !links.extractUrls(body).length && await support.recentlyAnswered(from)) {
+        await support.submit({ phone: from, body, channel: "sms" });   // a reply to the owner's answer
+        res.type("text/xml").send("<Response></Response>");
+        return;
+      }
+    } catch (err) {
+      console.error("Support error:", err.message);
+      if (err.safe) return reply(res, err.message);
+    }
   }
 
   const step = user.step;
@@ -554,7 +593,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
   // Twilio answers the word HELP itself (carrier rules), so MENU is how people reach this list.
   if (input === "help" || input === "menu") {
     return reply(res,
-      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nSTOP — opt out anytime\n\nQuestions? Just text me, or email hello@getfilefirm.com. getfilefirm.com`
+      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nSUPPORT — ask Julianna a question\nSTOP — opt out anytime\n\nQuestions? Just text me, or email hello@getfilefirm.com. getfilefirm.com`
     );
   }
 

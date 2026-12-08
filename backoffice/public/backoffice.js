@@ -60,7 +60,7 @@
   var fail = function (e) { if (e.message !== "signed out") notify(e.message, "bad"); };
 
   /* ───────── shell ───────── */
-  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["members", "Members"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
+  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["members", "Members"], ["support", "Support"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
   var FOLDER = '<svg viewBox="0 0 32 32" aria-hidden="true"><path class="fb" d="M3 9a3 3 0 0 1 3-3h6.5l3 3H26a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path class="ff" d="M3 14a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" opacity=".85"/></svg>';
   function shell(active, body) {
     app.innerHTML = '<div class="shell"><aside class="side"><div class="brand">FileFirm<small>Back Office</small></div>' +
@@ -276,6 +276,19 @@
     } catch (e) { fail(e); }
   }
 
+  async function viewSupport() {
+    shell("support", '<div class="eyebrow">Members</div><h1>Support</h1><p class="lede">Questions members send by text or from their dashboard. Your reply is texted to them from the Cadence number. You can also answer from your phone by texting <b>#number your answer</b> to Cadence.</p><div id="list"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/support");
+      $("#list").innerHTML = (!d.sendConfigured ? '<div class="notice bad">Texting is not set up on the server, so replies cannot be sent from here.</div>' : "") +
+        (d.threads.length ? d.threads.map(function (t) {
+          return '<div class="card"><h3><a href="#/members/' + encodeURIComponent(t.phone) + '">' + esc(t.first_name || t.phone) + "</a> " + (t.open ? pill(t.open + " waiting", "warn") : pill("Answered", "ok")) + '</h3><div class="faint">' + esc(t.business_name || "") + " " + esc(t.phone) + "</div>" +
+            '<div style="margin:10px 0">' + t.messages.map(function (m) { return '<div style="margin:6px 0"><b>' + (m.direction === "in" ? esc(t.first_name || "Member") : "You") + '</b> <span class="faint">#' + esc(m.id) + " · " + esc(m.channel) + " · " + esc(new Date(m.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + '</span><div style="white-space:pre-wrap">' + esc(m.body) + "</div></div>"; }).join("") + "</div>" +
+            '<form class="row" data-form="supportreply" data-phone="' + esc(t.phone) + '"><input class="grow" name="body" maxlength="1000" placeholder="Write a reply (sent by text)" aria-label="Reply to ' + esc(t.first_name || t.phone) + '"/><button class="btn" type="submit">Send</button>' + (t.open ? '<button class="btn ghost" type="button" data-act="closesupport" data-phone="' + esc(t.phone) + '">Mark answered</button>' : "") + "</form></div>";
+        }).join("") : '<div class="empty">No support messages yet.</div>');
+    } catch (e) { fail(e); }
+  }
+
   async function viewReferrals() {
     shell("referrals", '<div class="eyebrow">Growth</div><h1>Referrals</h1><p class="lede">A signup through someone\'s link is recorded here automatically. Whether it earns a reward is only ever your decision, made per referral.</p>' +
       '<form class="card row" data-form="newref"><h3 style="width:100%">Add a referral from outside the link</h3><input name="inviter_phone" placeholder="Recommended by (phone)" aria-label="Inviter phone"/><input name="invitee_phone" placeholder="Person who joined (phone)" aria-label="Invitee phone"/><input class="grow" name="note" placeholder="Note (e.g. met at the market)" aria-label="Note"/><button class="btn" type="submit">Add referral</button></form>' +
@@ -340,7 +353,7 @@
     var h = (location.hash || "#/dashboard").replace(/^#\//, "").split("/");
     var key = h[0];
     if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
-    ({ dashboard: viewDashboard, retention: viewRetention, members: viewMembers, followups: viewFollowups, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
+    ({ dashboard: viewDashboard, retention: viewRetention, members: viewMembers, followups: viewFollowups, support: viewSupport, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
   }
   window.addEventListener("hashchange", route);
 
@@ -365,6 +378,7 @@
       if (kind === "deadline") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/deadlines", { title: d.title, due_date: d.due_date, amount_dollars: d.amount_dollars || null }); await viewMember(f.dataset.phone); return notify("Deadline added."); }
       if (kind === "followup") { await api("POST", "/members/" + encodeURIComponent(f.dataset.phone) + "/followups", { note: d.note, due_date: d.due_date || null }); await viewMember(f.dataset.phone); return notify("Follow-up added."); }
       if (kind === "invitedby") { await api("POST", "/referrals", { inviter_phone: d.inviter_phone, invitee_phone: f.dataset.invitee, note: d.note, replace: true }); await viewMember(f.dataset.invitee); return notify("Referral recorded."); }
+      if (kind === "supportreply") { if (!(d.body || "").trim()) throw new Error("Write a reply first."); await api("POST", "/support/" + encodeURIComponent(f.dataset.phone) + "/reply", { body: d.body }); await viewSupport(); return notify("Reply sent by text."); }
       if (kind === "newref") { await api("POST", "/referrals", d); await viewReferrals(); return notify("Referral added."); }
       if (kind === "reward") {
         var cents = dollarsToCents(d.dollars); if (isNaN(cents)) throw new Error("Amount must be a number.");
@@ -395,6 +409,7 @@
       if (a === "verify") { await api("PATCH", "/members/" + encodeURIComponent(el.dataset.phone), { verify: true }); await viewMember(el.dataset.phone); return notify("Marked verified today."); }
       if (a === "copy") { try { await navigator.clipboard.writeText(el.dataset.text); notify("Copied."); } catch (e) { notify("Select the text and copy it manually.", "bad"); } return; }
       if (a === "delref") { if (!confirm("Remove this referral? Any rewards attached to it are removed too.")) return; await api("DELETE", "/referrals/" + el.dataset.id); await viewReferrals(); return notify("Removed."); }
+      if (a === "closesupport") { await api("POST", "/support/" + encodeURIComponent(el.dataset.phone) + "/close"); await viewSupport(); return notify("Marked answered."); }
       if (a === "syncplans") { var s = await api("POST", "/billing/sync-plans"); await viewBilling(); return notify("Synced " + s.synced + " prices from Stripe."); }
       if (a === "preview" || a === "commit") {
         var text = $("#paste").value.trim(), file = $("#file").files[0];

@@ -60,13 +60,18 @@
   function view() {
     var d = state.data, m = d.member, dls = d.deadlines, open = dls.filter(function (x) { return x.status === "open"; }), pend = dls.filter(function (x) { return x.status === "pending"; }), done = dls.filter(function (x) { return x.status === "done"; });
     var next = open[0], name = m.first_name || "there";
-    var tabs = [["home", "Home"], ["deadlines", "Deadlines", open.length + pend.length], ["records", "Records", d.documents.length], ["tax", "Tax payments", d.tax_payments.filter(function (t) { return t.status === "due"; }).length]];
+    var tabs = [["home", "Home"], ["deadlines", "Deadlines", open.length + pend.length], ["records", "Records", d.documents.length], ["tax", "Tax payments", d.tax_payments.filter(function (t) { return t.status === "due"; }).length]].concat(d.support ? [["help", "Help"]] : []);
     var body = "";
     if (state.tab === "home") {
       body = "<h1>Hi, " + esc(name) + "</h1><p class=\"faint\">" + esc(m.business_name || "Your business") + (m.state ? " · " + esc(m.state) : "") + " · " + esc(PLAN[m.plan] || "Free") + " plan</p>" +
         '<div class="tiles"><div class="tile"><b>' + open.length + "</b><span>Open deadlines</span></div><div class=\"tile\"><b>" + (next ? when(next.due_date) : "–") + "</b><span>" + (next ? "Next: " + esc(next.title) : "Nothing coming up") + '</span></div><div class="tile"><b>' + d.documents.length + "</b><span>Records kept</span></div></div>" +
         (pend.length ? '<h2>Waiting on you</h2><div class="list">' + pend.map(dlRow).join("") + "</div>" : "") +
         planCard(d) + '<div class="section"><h2>File something</h2><p class="faint">' + (paid(d) ? "Text a photo of a receipt, bill or piece of mail to Cadence, or text a link, and it is filed here automatically." : "Filing photos and links is part of FileFirm. Your reminders stay free.") + "</p></div>";
+    } else if (state.tab === "help") {
+      var msgs = d.support || [];
+      body = "<h2>Help</h2><p class=\"faint\">Ask us anything about FileFirm or your filings. Julianna answers personally, usually within one business day, and her reply is texted to you and shown here. You can also text SUPPORT to (770) 343-3911.</p>" +
+        '<div class="list">' + (msgs.length ? msgs.map(function (x) { return '<div class="row"><div><b>' + (x.direction === "in" ? "You" : "FileFirm") + '</b> <span class="faint">' + esc(fdate(x.created_at)) + '</span><div style="white-space:pre-wrap">' + esc(x.body) + "</div></div></div>"; }).join("") : '<div class="empty">No messages yet.</div>') + "</div>" +
+        '<form class="add" id="ask" style="flex-direction:column;align-items:stretch"><textarea name="body" rows="4" maxlength="1000" placeholder="Type your question" aria-label="Your question" style="width:100%;padding:10px;border:1px solid #C9D3E0;border-radius:10px;font:inherit"></textarea><button class="btn" type="submit" style="align-self:flex-start">Send</button></form>';
     } else if (state.tab === "deadlines") {
       body = "<h2>Deadlines</h2><p class=\"faint\">I text you 30, 7 and 1 day before each one.</p>" +
         (pend.length || open.length ? '<div class="list">' + pend.concat(open).map(dlRow).join("") + "</div>" : '<div class="empty">No deadlines yet. Add one below, or text me a photo of a bill.</div>') +
@@ -120,6 +125,9 @@
       }
       if (ok) toast("Added " + ok + (ok === 1 ? " file." : " files.")); await load();
     };
+    var ask = document.getElementById("ask");
+    if (ask) ask.onsubmit = function (ev) { ev.preventDefault(); var f = ev.target, btn = f.querySelector("button"); btn.disabled = true;
+      api("POST", "/support", { body: f.body.value }).then(function (j) { state.data.support = j.thread; toast("Sent. We'll text you back."); view(); }).catch(function (e) { btn.disabled = false; toast(e.message, true); }); };
     var addtax = document.getElementById("addtax");
     if (addtax) addtax.onsubmit = function (ev) { ev.preventDefault(); var f = ev.target;
       api("POST", "/tax-payments", { title: f.title.value, jurisdiction: f.jurisdiction.value, tax_year: f.tax_year.value, due_date: f.due_date.value, amount_dollars: f.amount_dollars.value }).then(function () { toast("Added."); return load(); }).catch(function (e) { toast(e.message, true); }); };
