@@ -25,6 +25,32 @@ async function findMember(db, { customer, phone, email, stripe }) {
   return null;
 }
 
+
+// Plan follows the subscription: cancelled/unpaid → free; an unmapped price leaves the plan alone and says so.
+async function applySubscription(db, obj, { phone: known, deleted, stripe, via } = {}) {
+  const phone = known || await findMember(db, { customer: obj.customer, phone: obj.metadata?.member_phone, stripe });
+  if (!phone) return { status: "unmatched", detail: `subscription ${obj.id} for customer ${obj.customer} matched no member` };
+
+  const status = deleted ? "canceled" : obj.status;
+  const priceId = obj.items?.data?.[0]?.price?.id || null;
+  let planKey = null;
+  if (priceId) planKey = (await db.query("select plan_key from stripe_plans where price_id = $1", [priceId])).rows[0]?.plan_key || null;
+
+  let plan = null, note = "";
+  if (BAD_STATUSES.has(status)) plan = "free";
+  else if (planKey) plan = planKey;
+  else note = priceId ? ` (price ${priceId} is not mapped to a FileFirm plan yet)` : "";
+
+  await db.query(
+    `update members set stripe_customer_id = $2, stripe_subscription_id = $3, price_id = $4,
+            subscription_status = $5, current_period_end = $6, cancel_at_period_end = $7,
+            plan = case when plan_source = 'comp' and $9::boolean then plan else coalesce($8, plan) end,
+            plan_source = case when plan_source = 'comp' and $8 is not null and $8 <> 'free' then 'stripe' else plan_source end
+      where phone = $1`,
+    [phone, obj.customer, obj.id, priceId, status, periodEnd(obj), !!obj.cancel_at_period_end, plan, BAD_STATUSES.has(status)]);
+  return { status: "applied", member_phone: phone, detail: `${via === "checkout" ? "checkout: " : ""}status ${status}${plan ? ", plan " + plan : ""}${note}` };
+}
+
 // Returns { status: 'applied'|'unmatched'|'ignored', member_phone, detail }
 async function applyEvent(db, event, { stripe } = {}) {
   const obj = event.data.object;
@@ -35,33 +61,18 @@ async function applyEvent(db, event, { stripe } = {}) {
     await db.query(
       "update members set stripe_customer_id = coalesce($2, stripe_customer_id), stripe_subscription_id = coalesce($3, stripe_subscription_id) where phone = $1",
       [phone, obj.customer || null, obj.subscription || null]);
+    // Switch the plan on right away instead of waiting for a separate subscription event that may not be subscribed to.
+    if (stripe && obj.subscription && typeof stripe.subscriptions?.retrieve === "function") {
+      try {
+        const sub = await stripe.subscriptions.retrieve(obj.subscription);
+        return applySubscription(db, sub, { phone, deleted: false, stripe, via: "checkout" });
+      } catch (e) { return { status: "applied", member_phone: phone, detail: "linked Stripe customer (could not read the subscription yet: " + String(e.message).slice(0, 80) + ")" }; }
+    }
     return { status: "applied", member_phone: phone, detail: "linked Stripe customer" };
   }
 
   if (event.type.startsWith("customer.subscription.")) {
-    const phone = await findMember(db, { customer: obj.customer, phone: obj.metadata?.member_phone, stripe });
-    if (!phone) return { status: "unmatched", detail: `subscription ${obj.id} for customer ${obj.customer} matched no member` };
-
-    const deleted = event.type === "customer.subscription.deleted";
-    const status = deleted ? "canceled" : obj.status;
-    const priceId = obj.items?.data?.[0]?.price?.id || null;
-    let planKey = null;
-    if (priceId) planKey = (await db.query("select plan_key from stripe_plans where price_id = $1", [priceId])).rows[0]?.plan_key || null;
-
-    // Plan follows the subscription: cancelled/unpaid → free; an unmapped price leaves the plan alone and says so.
-    let plan = null, note = "";
-    if (BAD_STATUSES.has(status)) plan = "free";
-    else if (planKey) plan = planKey;
-    else note = priceId ? ` (price ${priceId} is not mapped to a FileFirm plan yet)` : "";
-
-    await db.query(
-      `update members set stripe_customer_id = $2, stripe_subscription_id = $3, price_id = $4,
-              subscription_status = $5, current_period_end = $6, cancel_at_period_end = $7,
-              plan = case when plan_source = 'comp' and $9::boolean then plan else coalesce($8, plan) end,
-              plan_source = case when plan_source = 'comp' and $8 is not null and $8 <> 'free' then 'stripe' else plan_source end
-        where phone = $1`,
-      [phone, obj.customer, obj.id, priceId, status, periodEnd(obj), !!obj.cancel_at_period_end, plan, BAD_STATUSES.has(status)]);
-    return { status: "applied", member_phone: phone, detail: `status ${status}${plan ? ", plan " + plan : ""}${note}` };
+    return applySubscription(db, obj, { deleted: event.type === "customer.subscription.deleted", stripe });
   }
 
   return { status: "ignored", detail: event.type };

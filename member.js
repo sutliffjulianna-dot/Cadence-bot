@@ -34,7 +34,7 @@ const MAX_UPLOAD = 10 * 1024 * 1024, MAX_DOCS = 1000;
 const hasMagic = (buf, type) => (UPLOAD_TYPES[type] || []).some((sig) => sig.every((b, i) => buf[i] === b)) && (type !== "image/webp" || buf.slice(8, 12).toString() === "WEBP");
 const isoDate = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x)) ? x : null);
 
-function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }) }) {
+function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }), billing = null }) {
   if (!secret) throw new Error("member app needs a secret");
   const router = express.Router();
   const hits = new Map(); // per-IP throttle for code requests and attempts
@@ -92,12 +92,21 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
     } catch (e) { console.error("[member] verify:", e.message); res.status(500).json({ error: "Something went wrong. Please try again." }); }
   });
 
+  const billingErr = (res, e) => res.status(e.safe ? e.status : 500).json({ error: e.safe ? e.message : "Could not open billing. Please try again, or email hello@getfilefirm.com." });
+  router.post("/app/api/billing/checkout", needLogin, async (req, res) => {
+    if (!billing) return res.status(503).json({ error: "Billing isn't switched on yet." });
+    try { res.json({ url: await billing.checkoutUrl(req.phone, (req.body || {}).plan === "pro" ? "pro" : "filefirm") }); } catch (e) { console.error("[member] checkout:", e.message); billingErr(res, e); }
+  });
+  router.post("/app/api/billing/portal", needLogin, async (req, res) => {
+    if (!billing) return res.status(503).json({ error: "Billing isn't switched on yet." });
+    try { res.json({ url: await billing.portalUrl(req.phone) }); } catch (e) { console.error("[member] portal:", e.message); billingErr(res, e); }
+  });
   router.post("/app/api/logout", (req, res) => { setCookie(res, "", 0); res.json({ ok: true }); });
 
   router.get("/app/api/me", needLogin, async (req, res) => {
     try {
       const phone = req.phone;
-      const { data: m } = await supabase.from("members").select("phone,first_name,business_name,state,entity_type,plan,plan_source,comp_until,subscription_status,opted_out").eq("phone", phone).maybeSingle();
+      const { data: m } = await supabase.from("members").select("phone,first_name,business_name,state,entity_type,plan,plan_source,comp_until,subscription_status,opted_out,stripe_customer_id").eq("phone", phone).maybeSingle();
       if (!m) { setCookie(res, "", 0); return res.status(401).json({ error: "Please log in." }); }
       const docsQ = await supabase.from("documents").select("id,doc_type,category,vendor,doc_date,amount_cents,due_date,summary,status,needs_review,media_type,source,media_url,tax_year,folder,title,created_at").eq("member_phone", phone);
       const dlQ = await supabase.from("deadlines").select("id,title,kind,due_date,amount_cents,status,note,completed_at").eq("member_phone", phone);
@@ -109,7 +118,8 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
       const deadlines = dls.map((x) => pick(x, ["id", "title", "kind", "due_date", "amount_cents", "status", "note", "completed_at"]));
       const tpQ = await supabase.from("tax_payments").select("id,title,jurisdiction,tax_year,due_date,amount_cents,status,paid_on,verified_on,proof_document_id,note").eq("member_phone", phone);
       const tax_payments = (tpQ.data || []).sort((a, b) => ((a.due_date || "9999") > (b.due_date || "9999") ? 1 : -1)).map((x) => pick(x, ["id", "title", "jurisdiction", "tax_year", "due_date", "amount_cents", "status", "paid_on", "verified_on", "proof_document_id", "note"]));
-      res.json({ member, documents, deadlines, tax_payments });
+      const paid = billing ? billing.hasPaidAccess(m, now()) : true;
+      res.json({ member, documents, deadlines, tax_payments, access: { paid, can_manage: !!m.stripe_customer_id } });
     } catch (e) { console.error("[member] me:", e.message); res.status(500).json({ error: "Could not load your dashboard." }); }
   });
 
@@ -162,7 +172,10 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
   const taxYear = (v) => { if (v === "" || v == null) return null; const n = Number(v); return Number.isInteger(n) && n >= 1990 && n <= new Date(now()).getFullYear() + 1 ? n : undefined; };
   const folderOf = (v) => (v == null || v === "" ? "other" : FOLDERS.includes(v) ? v : undefined);
 
-  router.post("/app/api/documents", needLogin, express.json({ limit: "15mb" }), async (req, res) => {
+  router.post("/app/api/documents", needLogin, async (req, res, next) => { // filing is a paid feature; reading and deadlines stay free
+    try { if (billing && !(await billing.accessFor(req.phone))) return res.status(402).json({ error: "Filing documents is part of FileFirm. Upgrade to upload.", upgrade: true }); next(); }
+    catch (e) { console.error("[member] access check:", e.message); res.status(500).json({ error: "Could not check your plan. Try again." }); }
+  }, express.json({ limit: "15mb" }), async (req, res) => {
     const b = req.body || {}, type = String(b.type || "").toLowerCase();
     if (!UPLOAD_TYPES[type]) return res.status(400).json({ error: "Upload a photo (JPG, PNG, GIF, WebP) or a PDF." });
     if (typeof b.data !== "string" || !/^[A-Za-z0-9+/=\s]+$/.test(b.data)) return res.status(400).json({ error: "That file couldn't be read. Try again." });
@@ -291,11 +304,11 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
   return router;
 }
 
-function mountMemberApp(app, supabase, twilioSend) {
+function mountMemberApp(app, supabase, twilioSend, billing = null) {
   const secret = process.env.MEMBER_SESSION_SECRET || (process.env.SUPABASE_SERVICE_ROLE_KEY ? crypto.createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY).update("ff-member-session-v1").digest("hex") : null);
   if (!secret) { console.warn("[member] dashboard disabled: no session secret available"); return; }
   app.set("trust proxy", 1);
-  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret }));
+  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret, billing }));
 }
 
 module.exports = { createMemberApp, mountMemberApp, normalizePhone, makeSession, readSession };
