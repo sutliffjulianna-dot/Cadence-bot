@@ -539,7 +539,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
   if (input === "start" || input === "unstop") {
     await supabase.from("members").update({ opted_out: false }).eq("phone", from);
     logActivity(from, "opt_in");
-    return reply(res, `Welcome back! It's Cadence — good to hear from you. Reply HELP to see what I can do, or STATUS to check where your business stands. 🤝`);
+    return reply(res, `Welcome back! It's Cadence — good to hear from you. Reply MENU to see what I can do, or STATUS to check where your business stands. 🤝`);
   }
 
   if (billing && ["upgrade", "subscribe", "billing", "pricing"].includes(input)) {
@@ -551,9 +551,10 @@ app.post("/sms", twilioGuard, async (req, res) => {
     return reply(res, "Your FileFirm dashboard: https://getfilefirm.com/app/ . Enter this phone number and I'll text you a one-time code. You'll see everything you've filed and your deadlines.");
   }
 
-  if (input === "help") {
+  // Twilio answers the word HELP itself (carrier rules), so MENU is how people reach this list.
+  if (input === "help" || input === "menu") {
     return reply(res,
-      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nSTOP — opt out anytime\n\nQuestions? Just text me. getfilefirm.com`
+      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nSTOP — opt out anytime\n\nQuestions? Just text me, or email hello@getfilefirm.com. getfilefirm.com`
     );
   }
 
@@ -892,7 +893,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
     .eq("phone", from);
 
   return reply(res,
-    `Got it. Reply HELP to see what I can do, or STATUS to check where your business stands. I'll reach out when something needs your attention. — Cadence 🤝`
+    `Got it. Reply MENU to see what I can do, or STATUS to check where your business stands. I'll reach out when something needs your attention. — Cadence 🤝`
   );
 });
 
