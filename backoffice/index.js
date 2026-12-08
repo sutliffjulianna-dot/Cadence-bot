@@ -32,7 +32,7 @@ class HttpError extends Error { constructor(status, message) { super(message); t
 const bad = (m) => new HttpError(400, m);
 
 function createBackOffice(opts) {
-  const { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret } = opts;
+  const { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret, sendSms } = opts;
   const FOUNDING_LIMIT = Number.isInteger(opts.foundingLimit) && opts.foundingLimit > 0 ? opts.foundingLimit : 20;
   const router = express.Router();
   const configured = !!(pool && verifyToken);
@@ -431,6 +431,43 @@ function createBackOffice(opts) {
     return { ok: true };
   });
 
+  /* ───────── support inbox ───────── */
+  api("get", "/support", async (req, res, c) => {
+    const rows = (await c.query(`select s.id, s.member_phone, s.direction, s.body, s.channel, s.handled, s.created_at, m.first_name, m.business_name
+      from support_messages s left join members m on m.phone = s.member_phone
+      where s.created_at > now() - interval '60 days' order by s.created_at desc, s.id desc limit 500`)).rows;
+    const by = new Map();
+    for (const r of rows) {
+      if (!by.has(r.member_phone)) by.set(r.member_phone, { phone: r.member_phone, first_name: r.first_name, business_name: r.business_name, open: 0, last: r.created_at, messages: [] });
+      const t = by.get(r.member_phone);
+      if (r.direction === "in" && !r.handled) t.open++;
+      t.messages.unshift({ id: r.id, direction: r.direction, body: r.body, channel: r.channel, created_at: r.created_at });
+    }
+    const threads = [...by.values()].sort((a, b) => (b.open > 0) - (a.open > 0) || (a.last < b.last ? 1 : -1));
+    return { open: threads.reduce((n, t) => n + t.open, 0), sendConfigured: !!sendSms, threads };
+  });
+  api("post", "/support/:phone/reply", async (req, res, c, user) => {
+    const phone = phoneOr400(req.params.phone, "phone");
+    const text = textOrNull((req.body || {}).body);
+    if (!text) throw bad("Write a reply first.");
+    if (text.length > 1000) throw bad("Keep the reply under 1000 characters.");
+    if (!sendSms) throw new HttpError(503, "Texting is not set up on the server (Twilio variables are missing).");
+    const m = (await c.query("select opted_out from members where phone = $1", [phone])).rows[0];
+    if (!m) throw new HttpError(404, "No such member.");
+    if (m.opted_out) throw new HttpError(409, "This member has opted out of texts, so nothing was sent.");
+    try { await sendSms(phone, text); } catch (e) { throw new HttpError(502, "The text could not be sent: " + String(e.message).slice(0, 120)); }
+    await c.query("insert into support_messages (member_phone, direction, body, channel, handled) values ($1,'out',$2,'backoffice',true)", [phone, text]);
+    await c.query("update support_messages set handled = true where member_phone = $1 and direction = 'in' and not handled", [phone]);
+    await audit(c, user, "support.reply", phone, { chars: text.length });
+    return { ok: true };
+  });
+  api("post", "/support/:phone/close", async (req, res, c, user) => {
+    const phone = phoneOr400(req.params.phone, "phone");
+    await c.query("update support_messages set handled = true where member_phone = $1 and direction = 'in' and not handled", [phone]);
+    await audit(c, user, "support.close", phone, null);
+    return { ok: true };
+  });
+
   /* ───────── billing (read-only view of what Stripe told us) ───────── */
   api("get", "/billing", async (req, res, c) => {
     const plans = (await c.query("select price_id, nickname, plan_key, interval, amount_cents, currency, active, synced_at from stripe_plans order by active desc, amount_cents nulls last")).rows;
@@ -625,7 +662,12 @@ function optionsFromEnv(env = process.env) {
   }
   let stripe = null;
   if (env.STRIPE_SECRET_KEY || env.STRIPE_WEBHOOK_SECRET) stripe = require("stripe")(env.STRIPE_SECRET_KEY || "sk_not_set");
-  return { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null };
+  let sendSms = null;   // lets the owner answer a support question from Back Office
+  if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER) {
+    const tw = require("twilio")(env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN);
+    sendSms = (to, body) => tw.messages.create({ body, from: env.TWILIO_PHONE_NUMBER, to });
+  }
+  return { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null, sendSms };
 }
 
 module.exports = { createBackOffice, mountBackOffice, optionsFromEnv };
