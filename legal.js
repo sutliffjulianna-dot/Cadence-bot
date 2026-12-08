@@ -102,7 +102,7 @@ const TERMS = `<h1>Terms &amp; Conditions</h1>
 <tr><td>FileFirm</td><td>$29 per month</td></tr>
 <tr><td>FileFirm Pro</td><td>$59 per month</td></tr>
 </table>
-<p>Paid subscriptions renew every month until you cancel. Payments are processed by Stripe. You can cancel at any time by contacting us at {{EMAIL}}, and your plan stays active until the end of the period you paid for.</p>
+<p>Paid subscriptions renew every month until you cancel. Payments are processed by Stripe. You can cancel at any time with the Manage billing button in your dashboard, or by contacting us at {{EMAIL}}, and your plan stays active until the end of the period you paid for.</p>
 
 <h2>30-day refund</h2>
 <p>If you are not satisfied, ask for a refund within 30 days of your first payment by emailing {{EMAIL}}, and we will refund that payment.</p>

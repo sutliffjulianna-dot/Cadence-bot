@@ -50,6 +50,13 @@
     return '<div class="row"><div class="main"><strong class="wrap">' + esc(d.title) + "</strong><span class=\"faint\">" + fdate(d.due_date) + (d.amount_cents != null ? " · " + usd(d.amount_cents) : "") + "</span></div><div>" +
       (d.status === "pending" ? '<span class="pill warn">Remind you?</span> ' : d.status === "done" ? '<span class="pill ok">Done</span> ' : '<span class="pill ' + (over ? "bad" : daysUntil(d.due_date) <= 7 ? "warn" : "") + '">' + when(d.due_date) + "</span> ") + right + "</div></div>";
   }
+  function paid(d) { return !d.access || d.access.paid; }
+  function planCard(d) {
+    var m = d.member;
+    if (!paid(d)) return '<div class="section"><div class="tile" style="text-align:left"><h2 style="margin-top:0">Unlock filing with FileFirm</h2><p class="faint">$29/month. Text a photo or a link and it is read and filed. Records by year and folder, and due dates become reminders. Cancel any time.</p><button class="btn" data-act="subscribe" type="button">Subscribe</button></div></div>';
+    if (m.plan_source === "comp") return '<div class="section"><p class="faint">You are a founding member, so FileFirm is free for you.</p></div>';
+    return '<div class="section"><p class="faint">Your plan is active. <button class="link" data-act="portal" type="button">Manage billing</button></p></div>';
+  }
   function view() {
     var d = state.data, m = d.member, dls = d.deadlines, open = dls.filter(function (x) { return x.status === "open"; }), pend = dls.filter(function (x) { return x.status === "pending"; }), done = dls.filter(function (x) { return x.status === "done"; });
     var next = open[0], name = m.first_name || "there";
@@ -59,7 +66,7 @@
       body = "<h1>Hi, " + esc(name) + "</h1><p class=\"faint\">" + esc(m.business_name || "Your business") + (m.state ? " · " + esc(m.state) : "") + " · " + esc(PLAN[m.plan] || "Free") + " plan</p>" +
         '<div class="tiles"><div class="tile"><b>' + open.length + "</b><span>Open deadlines</span></div><div class=\"tile\"><b>" + (next ? when(next.due_date) : "–") + "</b><span>" + (next ? "Next: " + esc(next.title) : "Nothing coming up") + '</span></div><div class="tile"><b>' + d.documents.length + "</b><span>Records kept</span></div></div>" +
         (pend.length ? '<h2>Waiting on you</h2><div class="list">' + pend.map(dlRow).join("") + "</div>" : "") +
-        '<div class="section"><h2>File something</h2><p class="faint">Text a photo of a receipt, bill or piece of mail to Cadence and it is filed here automatically.</p></div>';
+        planCard(d) + '<div class="section"><h2>File something</h2><p class="faint">' + (paid(d) ? "Text a photo of a receipt, bill or piece of mail to Cadence, or text a link, and it is filed here automatically." : "Filing photos and links is part of FileFirm. Your reminders stay free.") + "</p></div>";
     } else if (state.tab === "deadlines") {
       body = "<h2>Deadlines</h2><p class=\"faint\">I text you 30, 7 and 1 day before each one.</p>" +
         (pend.length || open.length ? '<div class="list">' + pend.concat(open).map(dlRow).join("") + "</div>" : '<div class="empty">No deadlines yet. Add one below, or text me a photo of a bill.</div>') +
@@ -71,8 +78,8 @@
       var yk = Object.keys(years).sort(function (p, q) { return p === "none" ? 1 : q === "none" ? -1 : q - p; });
       var groups = {}; docsF.forEach(function (x) { (groups[x.tax_year || "none"] = groups[x.tax_year || "none"] || []).push(x); });
       body = "<h2>Records</h2><p class=\"faint\">Keep receipts, tax papers and anything else you need to hold on to. Many people keep tax records for at least three years; ask your tax professional how long to keep yours.</p>" +
-        '<form class="upload" id="up"><div><label class="f">Choose files<input name="files" type="file" multiple accept="image/*,application/pdf" aria-label="Files to add"/></label><span class="faint">Photos or PDFs, up to 10 MB each.</span></div>' +
-        '<label class="f">Tax year<select name="tax_year">' + yearOpts("", "No year") + '</select></label><label class="f">Folder<select name="folder">' + folderOpts("tax") + '</select></label><button class="btn" type="submit">Add to my records</button></form>' +
+        (!paid(d) ? '<div class="empty">Uploading records is part of FileFirm ($29/month). <button class="link" data-act="subscribe" type="button">Subscribe to unlock it</button>. You can still see everything you have, and your deadlines stay free.</div>' : '<form class="upload" id="up"><div><label class="f">Choose files<input name="files" type="file" multiple accept="image/*,application/pdf" aria-label="Files to add"/></label><span class="faint">Photos or PDFs, up to 10 MB each.</span></div>' +
+        '<label class="f">Tax year<select name="tax_year">' + yearOpts("", "No year") + '</select></label><label class="f">Folder<select name="folder">' + folderOpts("tax") + '</select></label><button class="btn" type="submit">Add to my records</button></form>') +
         '<div class="filters"><label class="f">Year<select data-act="fy" aria-label="Filter by year"><option value="all">All years</option>' + yk.map(function (k) { return '<option value="' + k + '"' + (state.fy === k ? " selected" : "") + ">" + (k === "none" ? "No year" : k) + "</option>"; }).join("") + '</select></label>' +
         '<label class="f">Folder<select data-act="ff" aria-label="Filter by folder"><option value="all">All folders</option>' + FOLDERS.map(function (f) { return '<option value="' + f[0] + '"' + (state.ff === f[0] ? " selected" : "") + ">" + f[1] + "</option>"; }).join("") + "</select></label></div>" +
         (docsF.length ? Object.keys(groups).sort(function (p, q) { return p === "none" ? 1 : q === "none" ? -1 : q - p; }).map(function (k) {
@@ -123,6 +130,7 @@
   document.addEventListener("click", function (ev) {
     var el = ev.target.closest("[data-act]"); if (!el) return; var a = el.dataset.act;
     if (a === "tab") { state.tab = el.dataset.tab; view(); }
+    else if (a === "subscribe" || a === "portal") { el.disabled = true; api("POST", a === "subscribe" ? "/billing/checkout" : "/billing/portal", a === "subscribe" ? { plan: "filefirm" } : {}).then(function (j) { location.href = j.url; }).catch(function (e) { el.disabled = false; toast(e.message, true); }); }
     else if (a === "logout") { api("POST", "/logout", {}).then(function () { state.data = null; renderLogin(); }); }
     else if (a === "ddel") { if (confirm("Delete this record? This can't be undone.")) api("DELETE", "/documents/" + el.dataset.id).then(function () { toast("Deleted."); return load(); }).catch(function (e) { toast(e.message, true); }); }
     else if (a === "tdel") { if (confirm("Delete this tax payment?")) api("DELETE", "/tax-payments/" + el.dataset.id).then(function () { return load(); }).catch(function (e) { toast(e.message, true); }); }

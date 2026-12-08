@@ -5,6 +5,7 @@ const reminders = require("./reminders");
 const links = require("./links");
 const legal = require("./legal");
 const memberApp = require("./member");
+const billingLib = require("./billing");
 const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 const app = express();
@@ -45,9 +46,26 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 }
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+// Paid access: pricing page, texted pay links, Stripe Checkout and the customer portal.
+let billing = null;
 if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER) {
   const tw = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-  memberApp.mountMemberApp(app, supabase, (to, body) => tw.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to }));
+  const send = (to, body) => tw.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to });
+  try {
+    const secret = billingLib.deriveSecret();
+    if (secret) {
+      const stripeClient = process.env.STRIPE_SECRET_KEY ? require("stripe")(process.env.STRIPE_SECRET_KEY) : null;
+      billing = billingLib.createBilling({ supabase, stripe: stripeClient, secret, sendSms: send });
+      billingLib.mountBilling(app, billing, { secret, sendSms: send });
+    } else console.warn("[billing] disabled: no signing secret available");
+  } catch (err) { console.error("[billing] failed to start (SMS bot is unaffected):", err.message); }
+  memberApp.mountMemberApp(app, supabase, send, billing);
+}
+
+// Filing photos and links is the paid part. If we cannot tell (database hiccup), let it through rather than block a paying member.
+async function needsUpgrade(phone) {
+  if (!billing) return false;
+  try { return !(await billing.accessFor(phone)); } catch (err) { console.error("[billing] access check failed:", err.message); return false; }
 }
 
 // ── In-memory session cache (Supabase is the source of truth) ────────────
@@ -395,6 +413,11 @@ app.post("/sms", async (req, res) => {
     }
   }
 
+  // ── Paywall: filing is part of FileFirm; reminders and setup stay free ──
+  if (hasPhoto && await needsUpgrade(from)) {
+    return reply(res, "Filing photos is part of FileFirm. " + billing.payText(from, "filefirm", await billing.planPrices()) + "\n\nOnce you're in, send the photo again and I'll file it.");
+  }
+
   // ── Photo received — store it privately, read it, file it ───────────
   if (hasPhoto) {
     const count = Math.min(parseInt(req.body.NumMedia, 10) || 1, 5);
@@ -435,6 +458,9 @@ app.post("/sms", async (req, res) => {
   // ── A link texted in — open it safely, read it, file it ─────────────
   if (!hasPhoto && step >= 12) {
     const urls = links.extractUrls(body);
+    if (urls.length && await needsUpgrade(from)) {
+      return reply(res, "Filing links is part of FileFirm. " + billing.payText(from, "filefirm", await billing.planPrices()) + "\n\nOnce you're in, send the link again and I'll file it.");
+    }
     if (urls.length) {
       reply(res, urls.length > 1 ? "Got your links. I'm opening them now. 🔗" : "Got it. I'm opening that link now. 🔗");
       setImmediate(async () => {
@@ -511,13 +537,18 @@ app.post("/sms", async (req, res) => {
     return reply(res, `Welcome back! It's Cadence — good to hear from you. Reply HELP to see what I can do, or STATUS to check where your business stands. 🤝`);
   }
 
+  if (billing && ["upgrade", "subscribe", "billing", "pricing"].includes(input)) {
+    if (!(await needsUpgrade(from))) return reply(res, "You're all set. Your FileFirm plan is active. Manage or cancel any time from your dashboard: https://getfilefirm.com/app/");
+    return reply(res, billing.payText(from, "filefirm", await billing.planPrices()) + "\n\nSee everything at getfilefirm.com/pricing");
+  }
+
   if (input === "dashboard" || input === "login") {
     return reply(res, "Your FileFirm dashboard: https://getfilefirm.com/app/ . Enter this phone number and I'll text you a one-time code. You'll see everything you've filed and your deadlines.");
   }
 
   if (input === "help") {
     return reply(res,
-      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo — I'll read your mail or receipts\nSTOP — opt out anytime\n\nQuestions? Just text me. getfilefirm.com`
+      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nSTOP — opt out anytime\n\nQuestions? Just text me. getfilefirm.com`
     );
   }
 
