@@ -125,6 +125,10 @@ function page(title, body) {
 <html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>${esc(title)} | FileFirm</title>
 <link rel="canonical" href="${BASE()}/pricing"/>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
+<meta name="theme-color" content="#071E3B"/>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Inter,sans-serif;color:#0E2644;background:#F4F6FA}
