@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  var root = document.getElementById("root"), toastEl = document.getElementById("toast"), state = { tab: "home", data: null, fy: "all", ff: "all" };
+  var root = document.getElementById("root"), toastEl = document.getElementById("toast"), state = { tab: "home", data: null, fy: "all", ff: "all", sv: { scope: "year", year: String(new Date().getFullYear()), month: String(new Date().getMonth() + 1) } };
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function toast(t, bad) { toastEl.textContent = t; toastEl.className = "toast" + (bad ? " bad" : ""); toastEl.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.hidden = true; }, 3200); }
   function api(method, path, body) {
@@ -17,6 +17,19 @@
   var KIND = { receipt: "Receipt", invoice: "Invoice", mail: "Mail", tax: "Tax", legal: "Legal", insurance: "Insurance", bank: "Bank", license: "License", other: "Document" };
   var FOLDERS = [["tax", "Tax"], ["receipts", "Receipts"], ["mail", "Mail"], ["bank", "Bank"], ["insurance", "Insurance"], ["legal", "Legal"], ["other", "Other"]];
   function folderName(k) { for (var i = 0; i < FOLDERS.length; i++) if (FOLDERS[i][0] === k) return FOLDERS[i][1]; return "Other"; }
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function saveQuery() { var v = state.sv, q = "scope=" + encodeURIComponent(v.scope); if (v.scope !== "all") q += "&year=" + encodeURIComponent(v.year); if (v.scope === "month") q += "&month=" + encodeURIComponent(v.month); return q; }
+  function saveCard() {
+    var v = state.sv, ys = "", y = new Date().getFullYear(), i;
+    for (i = y; i >= 2015; i--) ys += '<option value="' + i + '"' + (String(v.year) === String(i) ? " selected" : "") + ">" + i + "</option>";
+    var ms = MONTHS.map(function (m, k) { return '<option value="' + (k + 1) + '"' + (String(v.month) === String(k + 1) ? " selected" : "") + ">" + m + "</option>"; }).join("");
+    return '<div class="section"><div class="tile" style="text-align:left"><h2 style="margin-top:0">Save my records</h2><p class="faint">Get a copy of your filed documents: the pictures, a short description of each, and a printable statement, organized by year and month. Every time you save, we text you a notice. Your records are private to your account.</p>' +
+      '<div class="filters"><label class="f">What<select data-act="svscope" aria-label="What to save"><option value="year"' + (v.scope === "year" ? " selected" : "") + '>A whole year</option><option value="month"' + (v.scope === "month" ? " selected" : "") + '>One month</option><option value="all"' + (v.scope === "all" ? " selected" : "") + '>Everything</option></select></label>' +
+      (v.scope !== "all" ? '<label class="f">Year<select data-act="svyear" aria-label="Year to save">' + ys + "</select></label>" : "") +
+      (v.scope === "month" ? '<label class="f">Month<select data-act="svmonth" aria-label="Month to save">' + ms + "</select></label>" : "") + "</div>" +
+      '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><a class="btn" href="/app/api/export.zip?' + saveQuery() + '" download>Save to this device</a><button class="btn ghost" type="button" data-act="svtext">Text me a link</button><a class="btn ghost" href="/app/statement?' + saveQuery() + '" target="_blank" rel="noopener">Print statement</a></div>' +
+      '<p class="faint" style="margin-top:8px">Text me a link works on your phone: tap it once to save to Files. Links last 15 minutes and work one time.</p></div></div>';
+  }
   function yearOpts(sel, blank) { var y = new Date().getFullYear(), o = blank ? '<option value="">' + blank + "</option>" : ""; for (var i = y + 1; i >= 2015; i--) o += '<option value="' + i + '"' + (String(sel) === String(i) ? " selected" : "") + ">" + i + "</option>"; return o; }
   function folderOpts(sel) { return FOLDERS.map(function (f) { return '<option value="' + f[0] + '"' + (sel === f[0] ? " selected" : "") + ">" + f[1] + "</option>"; }).join(""); }
   function b64(file) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(",")[1]); }; r.onerror = rej; r.readAsDataURL(file); }); }
@@ -85,7 +98,7 @@
       body = "<h2>Records</h2><p class=\"faint\">Keep receipts, tax papers and anything else you need to hold on to. Many people keep tax records for at least three years; ask your tax professional how long to keep yours.</p>" +
         (!paid(d) ? '<div class="empty">Uploading records is part of FileFirm ($29/month). <button class="link" data-act="subscribe" type="button">Subscribe to unlock it</button>. You can still see everything you have, and your deadlines stay free.</div>' : '<form class="upload" id="up"><div><label class="f">Choose files<input name="files" type="file" multiple accept="image/*,application/pdf" aria-label="Files to add"/></label><span class="faint">Photos or PDFs, up to 10 MB each.</span></div>' +
         '<label class="f">Tax year<select name="tax_year">' + yearOpts("", "No year") + '</select></label><label class="f">Folder<select name="folder">' + folderOpts("tax") + '</select></label><button class="btn" type="submit">Add to my records</button></form>') +
-        '<div class="filters"><label class="f">Year<select data-act="fy" aria-label="Filter by year"><option value="all">All years</option>' + yk.map(function (k) { return '<option value="' + k + '"' + (state.fy === k ? " selected" : "") + ">" + (k === "none" ? "No year" : k) + "</option>"; }).join("") + '</select></label>' +
+         (d.documents.length ? saveCard() : "") + '<div class="filters"><label class="f">Year<select data-act="fy" aria-label="Filter by year"><option value="all">All years</option>' + yk.map(function (k) { return '<option value="' + k + '"' + (state.fy === k ? " selected" : "") + ">" + (k === "none" ? "No year" : k) + "</option>"; }).join("") + '</select></label>' +
         '<label class="f">Folder<select data-act="ff" aria-label="Filter by folder"><option value="all">All folders</option>' + FOLDERS.map(function (f) { return '<option value="' + f[0] + '"' + (state.ff === f[0] ? " selected" : "") + ">" + f[1] + "</option>"; }).join("") + "</select></label></div>" +
         (docsF.length ? Object.keys(groups).sort(function (p, q) { return p === "none" ? 1 : q === "none" ? -1 : q - p; }).map(function (k) {
           return '<div class="section"><h2>' + (k === "none" ? "No year" : k) + '</h2><div class="docs">' + groups[k].map(function (x) {
@@ -143,12 +156,16 @@
     else if (a === "ddel") { if (confirm("Delete this record? This can't be undone.")) api("DELETE", "/documents/" + el.dataset.id).then(function () { toast("Deleted."); return load(); }).catch(function (e) { toast(e.message, true); }); }
     else if (a === "tdel") { if (confirm("Delete this tax payment?")) api("DELETE", "/tax-payments/" + el.dataset.id).then(function () { return load(); }).catch(function (e) { toast(e.message, true); }); }
     else if (a === "tst") { api("PATCH", "/tax-payments/" + el.dataset.id, { status: el.dataset.st }).then(function () { return load(); }).catch(function (e) { toast(e.message, true); }); }
+    else if (a === "svtext") { el.disabled = true; var v = state.sv; api("POST", "/export/text-link", { scope: v.scope, year: v.year, month: v.month }).then(function () { el.disabled = false; toast("Sent. Check your texts for the link."); }).catch(function (e) { el.disabled = false; toast(e.message, true); }); }
     else if (a === "dl") { api("PATCH", "/deadlines/" + el.dataset.id, { status: el.dataset.st }).then(function () { return load(); }).catch(function (e) { toast(e.message, true); }); }
   });
   document.addEventListener("change", function (ev) {
     var el = ev.target.closest("select[data-act]"); if (!el) return; var a = el.dataset.act, id = el.dataset.id;
     var done = function () { return load(); }, bad = function (e) { toast(e.message, true); load(); };
-    if (a === "fy") { state.fy = el.value; view(); }
+    if (a === "svscope") { state.sv.scope = el.value; view(); }
+    else if (a === "svyear") { state.sv.year = el.value; view(); }
+    else if (a === "svmonth") { state.sv.month = el.value; view(); }
+    else if (a === "fy") { state.fy = el.value; view(); }
     else if (a === "ff") { state.ff = el.value; view(); }
     else if (a === "dyear") api("PATCH", "/documents/" + id, { tax_year: el.value }).then(done).catch(bad);
     else if (a === "dfolder") api("PATCH", "/documents/" + id, { folder: el.value }).then(done).catch(bad);

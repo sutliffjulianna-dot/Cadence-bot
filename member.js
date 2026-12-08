@@ -3,6 +3,7 @@
 const crypto = require("crypto");
 const express = require("express");
 const docsLib = require("./docs");
+const exportsLib = require("./exports");
 
 const CODE_TTL_MS = 10 * 60 * 1000, SESSION_MS = 14 * 24 * 3600 * 1000;
 const MAX_ATTEMPTS = 5, MAX_CODES_PER_15MIN = 3;
@@ -34,7 +35,7 @@ const MAX_UPLOAD = 10 * 1024 * 1024, MAX_DOCS = 1000;
 const hasMagic = (buf, type) => (UPLOAD_TYPES[type] || []).some((sig) => sig.every((b, i) => buf[i] === b)) && (type !== "image/webp" || buf.slice(8, 12).toString() === "WEBP");
 const isoDate = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x)) ? x : null);
 
-function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }), billing = null, support = null }) {
+function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }), billing = null, support = null, exporter = null }) {
   if (!secret) throw new Error("member app needs a secret");
   const router = express.Router();
   const hits = new Map(); // per-IP throttle for code requests and attempts
@@ -143,6 +144,53 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
       res.set({ "Content-Type": type, "Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox", "Cache-Control": "private, no-store" });
       res.send(buf);
     } catch (e) { console.error("[member] file:", e.message); res.status(500).json({ error: "Could not open that file." }); }
+  });
+
+
+  // ── Save my records: ZIP download, texted one-time link, printable statement ──
+  const scopeOf = (src) => exportsLib.parseScope(src);
+  router.get("/app/api/export.zip", needLogin, async (req, res) => {
+    if (!exporter) return res.status(503).json({ error: "Saving records isn't switched on yet." });
+    const scope = scopeOf(req.query);
+    if (!scope) return res.status(400).json({ error: "Pick a year or month." });
+    try { const r = await exporter.download(req.phone, scope, res); if (r.status !== 200) res.status(r.status).json({ error: r.error }); }
+    catch (e) { console.error("[member] export:", e.message); if (!res.headersSent) res.status(500).json({ error: "Could not save your records. Please try again." }); }
+  });
+  router.post("/app/api/export/text-link", needLogin, async (req, res) => {
+    if (!exporter) return res.status(503).json({ error: "Saving records isn't switched on yet." });
+    const scope = scopeOf(req.body || {});
+    if (!scope) return res.status(400).json({ error: "Pick a year or month." });
+    try { const r = await exporter.textLink(req.phone, scope); res.status(r.status).json(r.error ? { error: r.error } : { ok: true }); }
+    catch (e) { console.error("[member] export link:", e.message); res.status(500).json({ error: "Could not make a link. Please try again." }); }
+  });
+  router.get("/app/statement", async (req, res) => {
+    const phone = who(req);
+    res.set({ "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" });
+    if (!phone) return res.redirect(303, "/app/");
+    const scope = scopeOf(req.query);
+    if (!exporter || !scope) return res.status(400).type("text/plain").send("Pick a year or month from your dashboard.");
+    try {
+      const [m, docs] = [await exporter.member(phone), await exporter.select(phone, scope)];
+      res.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      res.type("html").send(exportsLib.statementHtml({ member: m || {}, docs, scope, imgSrc: (d) => "/app/api/documents/" + d.id + "/file", generated: new Date(now()).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric" }) }));
+    } catch (e) { console.error("[member] statement:", e.message); res.status(500).type("text/plain").send("Could not load your statement."); }
+  });
+  const linkHeaders = (res) => res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'" });
+  router.get("/export/:token", async (req, res) => {
+    linkHeaders(res);
+    if (!exporter || !throttle(req.ip, 40)) return res.status(410).type("html").send(exportsLib.goneHtml);
+    try {
+      const row = await exporter.peek(req.params.token);
+      const scope = row && exportsLib.parseScope(row.scope);
+      if (!row || !scope) return res.status(410).type("html").send(exportsLib.goneHtml);
+      res.type("html").send(exportsLib.linkPageHtml({ scope, count: row.file_count, token: req.params.token }));
+    } catch (e) { res.status(410).type("html").send(exportsLib.goneHtml); }
+  });
+  router.post("/export/:token/download", async (req, res) => {
+    linkHeaders(res);
+    if (!exporter || !throttle(req.ip, 40)) return res.status(410).type("html").send(exportsLib.goneHtml);
+    const r = await exporter.redeem(req.params.token, res);
+    if (r.status !== 200 && !res.headersSent) res.status(r.status === 404 ? 404 : 410).type("html").send(exportsLib.goneHtml);
   });
 
   router.patch("/app/api/deadlines/:id", needLogin, async (req, res) => {
@@ -314,7 +362,7 @@ function mountMemberApp(app, supabase, twilioSend, billing = null, support = nul
   const secret = process.env.MEMBER_SESSION_SECRET || (process.env.SUPABASE_SERVICE_ROLE_KEY ? crypto.createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY).update("ff-member-session-v1").digest("hex") : null);
   if (!secret) { console.warn("[member] dashboard disabled: no session secret available"); return; }
   app.set("trust proxy", 1);
-  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret, billing, support }));
+  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret, billing, support, exporter: exportsLib.createExporter({ supabase, sendSms: twilioSend }) }));
 }
 
 module.exports = { createMemberApp, mountMemberApp, normalizePhone, makeSession, readSession };

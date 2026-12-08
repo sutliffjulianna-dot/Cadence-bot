@@ -73,6 +73,19 @@ async function needsUpgrade(phone) {
 }
 
 // ── In-memory session cache (Supabase is the source of truth) ────────────
+// A short second text, sent right after the business-name answer, explaining filing and privacy.
+function queueExplainer(user, from) {
+  if (user.data.explainerSent) return;
+  user.data.explainerSent = true; // saved by the caller's saveUser
+  setTimeout(async () => {
+    try {
+      await twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN).messages.create({
+        body: `Quick note on what else FileFirm does 📸 Text me a photo of any receipt, tax paper or mail and I'll read it, file it by date, and keep a short summary. At tax time you can save a month or a year to your phone or computer, or print a statement for your tax preparer. 🔒 Your files are private to your account. Photo filing is part of FileFirm ($29/mo); reminders are free.`,
+        from: process.env.TWILIO_PHONE_NUMBER, to: from });
+    } catch (err) { console.error("explainer send error:", err.message); }
+  }, 4000);
+}
+
 // We cache the current conversation step in memory for speed,
 // but all user data is written to and read from Supabase.
 const sessionCache = {};
@@ -657,6 +670,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
     if (user.data.state && user.data.entityType) {
       // Web signup already gave us state + entity — skip straight to registration date
       user.step = 5;
+      queueExplainer(user, from);
       await saveUser(user);
       console.log(`[step2→5] ${from} business: ${body}`);
       return reply(res,
@@ -664,6 +678,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
       );
     }
 
+    queueExplainer(user, from);
     await saveUser(user);
     console.log(`[step2→3] ${from} business: ${body}`);
     return reply(res, `Got it — ${body}. What state is it registered in?`);
