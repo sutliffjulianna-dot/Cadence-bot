@@ -926,11 +926,18 @@ app.get("/partners", (req, res) => {
 });
 
 app.get("/guides", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "guides.html"));
+  try {
+    const g = loadGuides();
+    return res.type("html").send(guideSeo.renderIndex(g.html, g.data));
+  } catch (e) {
+    console.error("[guides] index render failed:", e.message);
+    res.sendFile(path.join(__dirname, "public", "guides.html"));
+  }
 });
 
 // Per-state guide pages: same page, but title/description/canonical/heading are written for that state so search
 // engines (and link previews) see a distinct page for each of the 50 state guides.
+const guideSeo = require("./guideSeo");
 const SITE = "https://getfilefirm.com";
 const escHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 let guideCache = null;
@@ -939,7 +946,9 @@ function loadGuides() {
   const html = require("fs").readFileSync(path.join(__dirname, "public", "guides.html"), "utf8");
   const a = html.indexOf("const guides = {"), b = html.indexOf("\n};", a);
   const data = require("vm").runInNewContext("(" + html.slice(a + "const guides = ".length, b + 2) + ")");
-  return (guideCache = { html, data });
+  const sa = html.indexOf("const steps = ["), sb = html.indexOf("\n];", sa);
+  const steps = require("vm").runInNewContext("(" + html.slice(sa + "const steps = ".length, sb + 2) + ")");
+  return (guideCache = { html, data, steps });
 }
 app.get("/guides/:state", (req, res) => {
   let g;
@@ -960,6 +969,9 @@ app.get("/guides/:state", (req, res) => {
     .replace(/<meta name="twitter:title" content="[^"]*"\/?>/, `<meta name="twitter:title" content="${escHtml(title)}"/>`)
     .replace(/<meta name="twitter:description" content="[^"]*"\/?>/, `<meta name="twitter:description" content="${escHtml(desc)}"/>`)
     .replace("<h1>State Business Filing &amp; Tax Guides</h1>", `<h1>${escHtml(st.name)} Business Annual Report &amp; Tax Guide</h1>`);
+  // Put the real content in the HTML (not only in JavaScript) so search engines can read it.
+  try { h = guideSeo.renderState(h, slug, st, g.data, g.steps); }
+  catch (e) { console.error("[guides] server render failed for", slug + ":", e.message); }
   res.type("html").send(h);
 });
 
@@ -972,7 +984,7 @@ app.get("/sitemap.xml", (req, res) => {
   try { slugs = Object.keys(loadGuides().data); } catch (e) { /* sitemap still lists the main pages */ }
   const urls = ["/", "/guides", "/partners", "/ein.html", ...slugs.map((x) => "/guides/" + x)];
   res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    urls.map((u) => `  <url><loc>${SITE}${u}</loc></url>`).join("\n") + `\n</urlset>\n`);
+    urls.map((u) => `  <url><loc>${SITE}${u}</loc>${u.startsWith("/guides/") ? `<lastmod>${guideSeo.CHECKED_ISO}</lastmod>` : ""}</url>`).join("\n") + `\n</urlset>\n`);
 });
 
 // ── Health check ─────────────────────────────────────────────────────────
