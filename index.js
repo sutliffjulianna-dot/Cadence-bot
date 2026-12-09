@@ -91,7 +91,7 @@ function queueExplainer(user, from) {
 const sessionCache = {};
 
 // ── Get or create user from Supabase ────────────────────────────────────
-async function getUser(phone) {
+async function getUser(phone, firstBody = "") {
   // Always read from Supabase — do NOT use cache as source of truth for step.
   // Cache is wiped on every deploy; Supabase is the only persistent state.
   const { data, error } = await supabase
@@ -108,14 +108,16 @@ async function getUser(phone) {
 
   // New user — create record in Supabase
   const newUser = { phone, step: 0, data: {} };
-  await supabase.from("members").insert({
-    phone,
-    onboarding_step: 0,
-    cadence_data: {},
-    plan: "free",
-    signup_source: "text",
-    created_at: new Date().toISOString(),
-  });
+  // "HELLO smithcpa" (the Text HELLO button on a partner's or member's link) attributes the signup to that code.
+  const refMatch = /^\s*hello[\s:,-]+([A-Za-z0-9_-]{3,40})\s*$/i.exec(String(firstBody || ""));
+  const row = { phone, onboarding_step: 0, cadence_data: {}, plan: "free", signup_source: "text", created_at: new Date().toISOString() };
+  if (refMatch) row.signup_ref_code = refMatch[1];
+  let { error: newErr } = await supabase.from("members").insert(row);
+  if (newErr && refMatch) { // never lose a signup over attribution
+    console.error("[getUser] insert with referral code failed, retrying without it:", newErr.message);
+    delete row.signup_ref_code;
+    ({ error: newErr } = await supabase.from("members").insert(row));
+  }
 
   sessionCache[phone] = newUser;
   return newUser;
@@ -183,6 +185,7 @@ async function saveUser(user) {
 
 // ── SMS reply helper ─────────────────────────────────────────────────────
 function reply(res, message) {
+  res.locals.lastReply = message; // remembered as the "last question" while setup is unfinished (see /sms)
   const twiml = new twilio.twiml.MessagingResponse();
   twiml.message(message);
   res.type("text/xml").send(twiml.toString());
@@ -228,7 +231,10 @@ function getStateReport(state) {
 // ════════════════════════════════════════════════════════════════════════
 app.post("/signup", async (req, res) => {
   try {
-    const { firstName, phone, email, state, entityType, smsConsent, ref } = req.body;
+    const { firstName, phone, email, state, entityType, smsConsent, ref, utm } = req.body;
+    // Campaign tags from the link they came in on. Only three short, plain-text fields are kept.
+    const utmClean = {};
+    if (utm && typeof utm === "object") for (const k of ["source", "medium", "campaign"]) { const v = utm[k]; if (typeof v === "string" && /^[\w .+-]{1,60}$/.test(v.trim())) utmClean[k] = v.trim(); }
     // Referral code from getfilefirm.com/?ref=CODE. Stored as-is; the database matches it to an inviter.
     const refCode = typeof ref === "string" && /^[A-Za-z0-9_-]{3,40}$/.test(ref.trim()) ? ref.trim() : null;
 
@@ -273,10 +279,13 @@ app.post("/signup", async (req, res) => {
     // Only sent when a referral code is present, so ordinary signups are unchanged. If the Back Office
     // migration has not been applied yet, retry without it: a signup must never be lost over a referral.
     if (refCode) newMember.signup_ref_code = refCode;
+    if (Object.keys(utmClean).length) newMember.signup_utm = utmClean;
+    if (smsConsent) Object.assign(newMember, { sms_consent: true, sms_consent_date: new Date().toISOString(), sms_consent_method: "WEB_FORM" });
     let { error: insertErr } = await supabase.from("members").insert(newMember);
-    if (insertErr && refCode) {
-      console.error("[signup] insert with referral code failed, retrying without it:", insertErr.message);
-      delete newMember.signup_ref_code;
+    if (insertErr && (refCode || newMember.signup_utm)) {
+      // The attribution columns may not exist yet; a signup must never be lost over them.
+      console.error("[signup] insert with attribution failed, retrying without it:", insertErr.message);
+      delete newMember.signup_ref_code; delete newMember.signup_utm;
       ({ error: insertErr } = await supabase.from("members").insert(newMember));
     }
     if (insertErr) console.error("[signup] insert failed:", insertErr.message);
@@ -331,6 +340,17 @@ app.post("/sms", twilioGuard, async (req, res) => {
   console.log(`[sms-in] from=${from} body="${body.substring(0,80)}"`);
   logActivity(from, "inbound");
 
+  // While setup is unfinished, keep the last thing we asked so RESUME can repeat it. Best effort, never blocks a reply.
+  res.on("finish", () => {
+    try {
+      const u = sessionCache[from];
+      if (u && u.step >= 1 && u.step <= 11 && res.locals.lastReply && input !== "resume") {
+        Promise.resolve(supabase.from("members").update({ last_prompt: String(res.locals.lastReply).slice(0, 1200) }).eq("phone", from))
+          .then((r) => { if (r && r.error) console.error("[last_prompt] not saved:", r.error.message); }).catch(() => {});
+      }
+    } catch (e) { /* ignore */ }
+  });
+
   // The owner answering a support question by text: "#12 your answer".
   if (support) {
     try { const relay = await support.relayFromAdmin(from, body); if (relay) return reply(res, relay.reply); }
@@ -344,7 +364,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
 
   let user;
   try {
-    user = await getUser(from);
+    user = await getUser(from, body);
   } catch (err) {
     console.error("Error getting user:", err);
     return reply(res, "Hey — something went sideways on my end. Give it a minute and try again. 🤝 — Cadence");
@@ -541,6 +561,15 @@ app.post("/sms", twilioGuard, async (req, res) => {
     await supabase.from("members").update({ opted_out: false }).eq("phone", from);
     logActivity(from, "opt_in");
     return reply(res, `Welcome back! It's Cadence — good to hear from you. Reply MENU to see what I can do, or STATUS to check where your business stands. 🤝`);
+  }
+
+  if (input === "resume") {
+    if (user.step >= 1 && user.step <= 11) {
+      let prompt = null;
+      try { const { data: m } = await supabase.from("members").select("last_prompt").eq("phone", from).maybeSingle(); prompt = m && m.last_prompt; } catch (e) { /* column may not exist yet */ }
+      return reply(res, prompt ? `Welcome back. Here's where we were:\n\n${prompt}` : "Welcome back. Answer my last question and we'll keep going, or text SUPPORT and we'll help you.");
+    }
+    return reply(res, "You're all set up. Text MENU to see what I can do, or STATUS for your snapshot. 🤝");
   }
 
   if (billing && ["upgrade", "subscribe", "billing", "pricing"].includes(input)) {
@@ -995,6 +1024,8 @@ app.get("/health", (req, res) => {
 const PORT = process.env.PORT || 3000;
 if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER && process.env.DISABLE_REMINDERS !== "1") {
   const tw = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
-  reminders.startReminderLoop(supabase, (to, body) => tw.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to }));
+  const sendOut = (to, body) => tw.messages.create({ body, from: process.env.TWILIO_PHONE_NUMBER, to });
+  reminders.startReminderLoop(supabase, sendOut);
+  require("./nudges").startNudgeLoop(supabase, sendOut);
 }
 app.listen(PORT, () => console.log(`FileFirm / Cadence running on port ${PORT}`));

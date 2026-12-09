@@ -280,6 +280,30 @@ function createBackOffice(opts) {
     return { total, funnel: reached, quiet: quietCounts, goingQuiet, optedOut, activityTrackedSince: tracked.since, activityRows: tracked.n, optMonths,
       subscriptions: subs, cancelMonths, atRisk, comeBack: back };
   });
+  // Funnel by channel: where each signup came from, how many finished setup, how many pay, and whether the one-time
+  // nudge brought anyone back. Reads the attribution columns through to_jsonb so it still loads before the migration.
+  api("get", "/funnel", async (req, res, c) => {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 90, 1), 3650);
+    const rows = (await c.query(`
+      with m as (
+        select *,
+          nullif(btrim(to_jsonb(members)->>'signup_ref_code'), '') as ref_code,
+          nullif(btrim(to_jsonb(members)->'signup_utm'->>'source'), '') as utm_source,
+          nullif(btrim(to_jsonb(members)->'signup_utm'->>'campaign'), '') as utm_campaign,
+          (to_jsonb(members)->>'signup_nudged_at')::timestamptz as nudged_at
+        from members where created_at >= now() - ($1::int * interval '1 day'))
+      select case when ref_code is not null then 'Link: ' || upper(ref_code)
+                  when utm_source is not null then 'Campaign: ' || utm_source || coalesce(' / ' || utm_campaign, '')
+                  else 'Direct: ' || coalesce(signup_source, 'unknown') end as channel,
+        count(*)::int as signups,
+        count(*) filter (where coalesce(onboarding_step,0) >= 12)::int as finished,
+        count(*) filter (where subscription_status in ('active','trialing'))::int as paying,
+        count(*) filter (where nudged_at is not null)::int as nudged,
+        count(*) filter (where nudged_at is not null and coalesce(onboarding_step,0) >= 12)::int as nudged_finished
+      from m group by 1 order by signups desc, 1 limit 50`, [days])).rows;
+    const t = rows.reduce((a, r) => ({ signups: a.signups + r.signups, finished: a.finished + r.finished, paying: a.paying + r.paying, nudged: a.nudged + r.nudged, nudged_finished: a.nudged_finished + r.nudged_finished }), { signups: 0, finished: 0, paying: 0, nudged: 0, nudged_finished: 0 });
+    return { days, channels: rows, totals: t };
+  });
   api("get", "/members/:phone", async (req, res, c) => {
     await c.query("select ff_expire_comps()");
     const phone = phoneOr400(req.params.phone, "phone");
