@@ -60,7 +60,7 @@
   var fail = function (e) { if (e.message !== "signed out") notify(e.message, "bad"); };
 
   /* ───────── shell ───────── */
-  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["members", "Members"], ["support", "Support"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
+  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["funnel", "Funnel"], ["members", "Members"], ["support", "Support"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
   var FOLDER = '<svg viewBox="0 0 32 32" aria-hidden="true"><path class="fb" d="M3 9a3 3 0 0 1 3-3h6.5l3 3H26a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path class="ff" d="M3 14a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" opacity=".85"/></svg>';
   function shell(active, body) {
     app.innerHTML = '<div class="shell"><aside class="side"><div class="brand">FileFirm<small>Back Office</small></div>' +
@@ -147,6 +147,17 @@
     } catch (e) { fail(e); }
   }
 
+
+  async function viewFunnel() {
+    shell("funnel", '<div class="eyebrow">Where do signups come from?</div><h1>Funnel</h1><p class="lede">Each row is a way people found you. Link rows are referral codes (partners and members), Campaign rows come from tagged links, Direct rows are people who came in with no tag. Last 90 days.</p><div id="f"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/funnel"), t = d.totals;
+      var pc = function (a, b) { return b ? Math.round((a / b) * 100) + "%" : "–"; };
+      var rows = d.channels.map(function (r) { return "<tr><td><strong>" + esc(r.channel) + "</strong></td><td>" + r.signups + "</td><td>" + r.finished + " <span class=\"faint\">(" + pc(r.finished, r.signups) + ")</span></td><td>" + r.paying + " <span class=\"faint\">(" + pc(r.paying, r.signups) + ")</span></td></tr>"; }).join("");
+      $("#f").innerHTML = '<div class="card"><div class="tw"><table><thead><tr><th>Channel</th><th>Signed up</th><th>Finished setup</th><th>Paying</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4" class="faint">No signups in this period yet.</td></tr>') + '<tr><td><strong>All</strong></td><td>' + t.signups + "</td><td>" + t.finished + " <span class=\"faint\">(" + pc(t.finished, t.signups) + ")</span></td><td>" + t.paying + " <span class=\"faint\">(" + pc(t.paying, t.signups) + ")</span></td></tr></tbody></table></div></div>" +
+        '<div class="card" style="margin-top:16px"><h2>Did the setup nudge help?</h2><p class="faint" style="margin:2px 0 8px">People who stalled in setup get one text after a day. This is how many of them finished afterward.</p><p>' + (t.nudged ? t.nudged_finished + " of " + t.nudged + " nudged members have finished setup (" + pc(t.nudged_finished, t.nudged) + "). Some may have finished anyway, so treat this as an upper bound." : "No one has been nudged yet.") + "</p></div>";
+    } catch (e) { $("#f").innerHTML = '<div class="notice">Could not load the funnel: ' + esc(e.message) + "</div>"; }
+  }
 
   async function viewRetention() {
     shell("retention", '<div class="eyebrow">Are people staying?</div><h1>Retention</h1><p class="lede">Five checks that show where you are losing members, so you can act early. Anything that needs history says so rather than guessing.</p><div id="r"><p class="faint">Loading…</p></div>');
@@ -359,7 +370,7 @@
     var h = (location.hash || "#/dashboard").replace(/^#\//, "").split("/");
     var key = h[0];
     if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
-    ({ dashboard: viewDashboard, retention: viewRetention, members: viewMembers, followups: viewFollowups, support: viewSupport, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
+    ({ dashboard: viewDashboard, retention: viewRetention, funnel: viewFunnel, members: viewMembers, followups: viewFollowups, support: viewSupport, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
   }
   window.addEventListener("hashchange", route);
 

@@ -610,7 +610,7 @@ footer a{color:var(--gray-400);text-decoration:underline}
       <div class="text-cta">
         <div class="text-cta-divider"><span>or</span></div>
         <p class="text-cta-label">Already have a business? Skip the form.</p>
-        <a class="text-cta-btn" href="sms:+17703433911&body=HELLO">Text HELLO to (770) 343-3911</a>
+        <a class="text-cta-btn" id="textHello" href="sms:+17703433911&body=HELLO">Text HELLO to (770) 343-3911</a>
         <p class="text-cta-fine">FileFirm will send you tax deadlines, filing reminders, and compliance alerts — 2–8 msgs/month. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help. <a href="/terms" target="_blank">Terms</a> &amp; <a href="/privacy" target="_blank">Privacy</a>.</p>
       </div>
     </div>
@@ -707,11 +707,24 @@ async function handleSubmit(){
     }catch(e){return '';}
   }
 
+  // Campaign tags (?utm_source=...&utm_medium=...&utm_campaign=...) are remembered for this visit.
+  function getUtm(){
+    var out={};
+    try{
+      var p=new URLSearchParams(location.search);
+      ['source','medium','campaign'].forEach(function(k){
+        var v=p.get('utm_'+k); if(v) sessionStorage.setItem('ff_utm_'+k,v.slice(0,60));
+        var s=sessionStorage.getItem('ff_utm_'+k); if(s) out[k]=s;
+      });
+    }catch(e){}
+    return out;
+  }
+
   try {
     await fetch('/signup',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({firstName:fn,phone:ph,state:st,entityType:et,smsConsent:consent,ref:getRef()})
+      body:JSON.stringify({firstName:fn,phone:ph,state:st,entityType:et,smsConsent:consent,ref:getRef(),utm:getUtm()})
     });
   } catch(e){}
 
@@ -726,6 +739,18 @@ async function handleSubmit(){
     document.getElementById('successHint').textContent='Text HELLO to get started with Cadence.';
   }
 }
+</script>
+<script>
+// Carry a referral code (?ref=CODE) into the Text HELLO button, and remember campaign tags for this visit.
+(function(){
+  try{
+    var p=new URLSearchParams(location.search), r=p.get('ref');
+    if(r&&/^[A-Za-z0-9_-]{3,40}$/.test(r)) sessionStorage.setItem('ff_ref',r);
+    ['source','medium','campaign'].forEach(function(k){var v=p.get('utm_'+k); if(v) sessionStorage.setItem('ff_utm_'+k,v.slice(0,60));});
+    var code=sessionStorage.getItem('ff_ref'), a=document.getElementById('textHello');
+    if(a&&code&&/^[A-Za-z0-9_-]{3,40}$/.test(code)) a.href='sms:+17703433911&body=HELLO%20'+code;
+  }catch(e){}
+})();
 </script>
 </body>
 </html>
