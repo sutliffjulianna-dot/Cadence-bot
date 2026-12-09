@@ -240,7 +240,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--fg);line-he
           <div class="tax-schedule-title">Federal Quarterly Due Dates (IRS)</div>
           <div class="quarter-row">
             <div class="quarter"><span class="quarter-label">Q1 (Jan–Mar)</span><span class="quarter-date">Due April 15</span></div>
-            <div class="quarter"><span class="quarter-label">Q2 (Apr–May)</span><span class="quarter-date">Due June 16</span></div>
+            <div class="quarter"><span class="quarter-label">Q2 (Apr–May)</span><span class="quarter-date">Due June 15</span></div>
             <div class="quarter"><span class="quarter-label">Q3 (Jun–Aug)</span><span class="quarter-date">Due September 15</span></div>
             <div class="quarter"><span class="quarter-label">Q4 (Sep–Dec)</span><span class="quarter-date">Due January 15</span></div>
           </div>
@@ -259,7 +259,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--fg);line-he
   <div class="calc-card">
     <div class="calc-header">
       <h2>Quarterly Tax Calculator</h2>
-      <p>Estimate what you owe each quarter — federal + state, no write-offs applied.</p>
+      <p>Estimate what you owe each quarter — federal (2026 brackets, standard deduction) + state, no other write-offs applied.</p>
     </div>
     <div class="calc-body">
       <div class="calc-row">
@@ -326,7 +326,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--fg);line-he
         <div class="quarter-breakdown">
           <div class="qb-title">Your quarterly payment schedule:</div>
           <div class="qb-row"><span class="quarter-label">Q1 — Due April 15</span><strong id="qb1"></strong></div>
-          <div class="qb-row"><span class="quarter-label">Q2 — Due June 16</span><strong id="qb2"></strong></div>
+          <div class="qb-row"><span class="quarter-label">Q2 — Due June 15</span><strong id="qb2"></strong></div>
           <div class="qb-row"><span class="quarter-label">Q3 — Due September 15</span><strong id="qb3"></strong></div>
           <div class="qb-row"><span class="quarter-label">Q4 — Due January 15</span><strong id="qb4"></strong></div>
         </div>
@@ -360,9 +360,9 @@ const guides = {
   "arizona":{"name":"Arizona","deadline":"Anniversary month of formation","fee":"$0 (no fee for LLC annual report)","entity":"LLC, Corp","portal":"azcc.gov","portalUrl":"https://ecorp.azcc.gov/","what":"Arizona LLCs file an annual report with the Arizona Corporation Commission. The good news: there's no fee for LLCs. Corporations pay $45.","tip":"Arizona is one of the few states with a $0 annual report fee for LLCs. File online through the AZ Corporation Commission portal.","taxRate":2.5,"taxType":"Flat rate","taxPayUrl":"https://www.aztaxes.gov/"},
   "arkansas":{"name":"Arkansas","deadline":"May 1","fee":"$150 LLC / $150 Corp","entity":"LLC, Corp","portal":"sos.arkansas.gov","portalUrl":"https://www.sos.arkansas.gov/corps/search_all.php","what":"Arkansas requires an annual franchise tax report due May 1 each year. LLCs and corporations both pay $150. Filing online is the fastest method.","tip":"Arkansas calls it a 'franchise tax report' but it functions like an annual report. File by May 1 to avoid a $25 late fee.","taxRate":4.9,"taxType":"Top rate (graduated)","taxPayUrl":"https://atap.arkansas.gov/"},
   "california":{"name":"California","deadline":"Every 2 years (Statement of Information)","fee":"$20 LLC / $25 Corp","entity":"LLC, Corp","portal":"bizfile.sos.ca.gov","portalUrl":"https://bizfile.sos.ca.gov/","what":"California requires a Statement of Information filed every two years for LLCs (every year for corporations). It confirms your principal address and registered agent.","tip":"New California LLCs must file within 90 days of formation. After that, it's every 2 years. The $800 annual franchise tax is separate from this filing.","taxRate":13.3,"taxType":"Top rate (graduated, up to $1M+)","taxPayUrl":"https://www.ftb.ca.gov/pay/"},
-  "colorado":{"name":"Colorado","deadline":"Anniversary month of formation","fee":"$10","entity":"LLC, Corp","portal":"sos.state.co.us","portalUrl":"https://www.sos.state.co.us/biz/BusinessEntityCriteriaExt.do","what":"Colorado requires a periodic report filed in the anniversary month of your business formation. At just $10, it's one of the most affordable in the country.","tip":"Colorado's $10 fee is among the lowest in the US. File online through the Colorado Secretary of State portal in your anniversary month.","taxRate":4.4,"taxType":"Flat rate","taxPayUrl":"https://www.colorado.gov/revenue"},
+  "colorado":{"name":"Colorado","deadline":"Report month, with a 2-month grace period","fee":"$25","entity":"LLC, Corp","portal":"sos.state.co.us","portalUrl":"https://www.sos.state.co.us/biz/BusinessEntityCriteriaExt.do","what":"Colorado requires a periodic report every year. You can file from two months before your report month (usually your formation month) until two months after it without a late fee. After that a $50 late penalty applies and your status becomes noncompliant.","tip":"Colorado's $25 fee is among the lowest in the US. The report must be filed online. Your report month is on your entity's summary page.","taxRate":4.4,"taxType":"Flat rate","taxPayUrl":"https://www.colorado.gov/revenue"},
   "connecticut":{"name":"Connecticut","deadline":"Anniversary month of formation","fee":"$80 LLC / $150 Corp","entity":"LLC, Corp","portal":"business.ct.gov","portalUrl":"https://www.business.ct.gov/","what":"Connecticut requires an annual report filed in your business's anniversary month each year. The report confirms your registered agent and principal address.","tip":"Connecticut's online portal makes filing quick. Have your registered agent information ready before you start.","taxRate":6.99,"taxType":"Top rate (graduated)","taxPayUrl":"https://myconneCT.ct.gov/"},
-  "delaware":{"name":"Delaware","deadline":"June 1 (LLC) / March 1 (Corp)","fee":"$300 LLC / varies Corp","entity":"LLC, Corp","portal":"corp.delaware.gov","portalUrl":"https://corp.delaware.gov/paytaxes.shtml","what":"Delaware is the most popular state for incorporation. LLCs pay a flat $300 annual tax due June 1. Corporations pay a franchise tax calculated by shares or assumed par value.","tip":"Delaware corporations often overpay because the default calculation results in higher fees. Use the Assumed Par Value Capital method to potentially pay much less.","taxRate":6.6,"taxType":"Top rate (graduated)","taxPayUrl":"https://revenue.delaware.gov/"},
+  "delaware":{"name":"Delaware","deadline":"June 1 (LLC) / March 1 (Corp)","fee":"$400 LLC / varies Corp","entity":"LLC, Corp","portal":"corp.delaware.gov","portalUrl":"https://corp.delaware.gov/paytaxes.shtml","what":"Delaware is the most popular state for incorporation. LLCs pay a flat $400 annual tax due June 1. There is no annual report for an LLC. Corporations pay a franchise tax calculated by shares or assumed par value.","tip":"Delaware corporations often overpay because the default calculation results in higher fees. Use the Assumed Par Value Capital method to potentially pay much less.","taxRate":6.6,"taxType":"Top rate (graduated)","taxPayUrl":"https://revenue.delaware.gov/"},
   "florida":{"name":"Florida","deadline":"May 1 (late fee after)","fee":"$138.75 LLC / $138.75 Corp","entity":"LLC, Corp","portal":"sunbiz.org","portalUrl":"https://dos.myflorida.com/sunbiz/manage-business/efile/annual-report/","what":"Florida requires an annual report filed between January 1 and May 1 each year. After May 1, a $400 late fee applies.","tip":"Florida's late fee ($400) is one of the steepest in the country. Set a reminder for April 1 to give yourself a month buffer.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://floridarevenue.com/taxes/"},
   "georgia":{"name":"Georgia","deadline":"April 1","fee":"$50","entity":"LLC, Corp","portal":"sos.ga.gov","portalUrl":"https://ecorp.sos.ga.gov/","what":"Georgia requires an annual registration filed with the Secretary of State by April 1 each year. The $50 fee covers LLCs and corporations.","tip":"Georgia's online portal (ecorp.sos.ga.gov) is straightforward. Have your registered agent information and business address ready. The whole process takes under 10 minutes.","taxRate":5.49,"taxType":"Flat rate (2024)","taxPayUrl":"https://gtc.dor.ga.gov/"},
   "hawaii":{"name":"Hawaii","deadline":"Anniversary month of formation","fee":"$15 LLC / $25 Corp","entity":"LLC, Corp","portal":"cca.hawaii.gov","portalUrl":"https://hbe.ehawaii.gov/documents/welcome.html","what":"Hawaii requires an annual report filed in the anniversary month of your business formation.","tip":"Hawaii's Business Express portal (hbe.ehawaii.gov) handles online filings. File in your anniversary month each year.","taxRate":11.0,"taxType":"Top rate (graduated)","taxPayUrl":"https://hitax.hawaii.gov/"},
@@ -382,12 +382,12 @@ const guides = {
   "missouri":{"name":"Missouri","deadline":"Biennial (every 2 years)","fee":"No fee","entity":"LLC, Corp","portal":"sos.mo.gov","portalUrl":"https://www.sos.mo.gov/business/corporations/filing","what":"Missouri has no annual report requirement for LLCs. Corporations file a registration report biennially.","tip":"Missouri LLCs have no annual report — you're off the hook. Corporations should check their biennial filing schedule.","taxRate":4.95,"taxType":"Flat rate","taxPayUrl":"https://mytax.mo.gov/"},
   "montana":{"name":"Montana","deadline":"April 15","fee":"$15 LLC / $15 Corp","entity":"LLC, Corp","portal":"sos.mt.gov","portalUrl":"https://sosmt.gov/business/","what":"Montana requires an annual report due April 15. The $15 fee is minimal.","tip":"Montana's $15 fee and April 15 deadline make it easy to handle alongside your tax filings.","taxRate":6.75,"taxType":"Top rate (graduated)","taxPayUrl":"https://tap.dor.mt.gov/"},
   "nebraska":{"name":"Nebraska","deadline":"Biennial (every 2 years) — April 1","fee":"$30 LLC / $52 Corp","entity":"LLC, Corp","portal":"sos.nebraska.gov","portalUrl":"https://www.sos.ne.gov/business/corp_filing/","what":"Nebraska requires a biennial report every two years, due April 1.","tip":"Nebraska files every two years. Check if your formation year puts you on an even or odd cycle.","taxRate":5.84,"taxType":"Top rate (graduated)","taxPayUrl":"https://tap.revenue.nebraska.gov/"},
-  "nevada":{"name":"Nevada","deadline":"Last day of anniversary month","fee":"$350 LLC / $200+ Corp","entity":"LLC, Corp","portal":"sos.nv.gov","portalUrl":"https://esos.nv.gov/EntitySearch/OnlineEntitySearch","what":"Nevada requires an annual list filing due in your anniversary month. The $350 LLC fee includes a $200 state business license fee.","tip":"Nevada's $350 annual fee includes both the annual report and business license renewal.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://nevadatax.nv.gov/"},
+  "nevada":{"name":"Nevada","deadline":"Last day of anniversary month","fee":"$350 LLC / $500+ Corp","entity":"LLC, Corp","portal":"sos.nv.gov","portalUrl":"https://esos.nv.gov/EntitySearch/OnlineEntitySearch","what":"Nevada requires an annual list filing due in your anniversary month. The $350 LLC fee includes a $200 state business license fee.","tip":"Nevada's annual fee covers both the annual list and the state business license renewal. The license alone is $200 for an LLC and $500 for a corporation.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://nevadatax.nv.gov/"},
   "new-hampshire":{"name":"New Hampshire","deadline":"April 1","fee":"$100 LLC / $100 Corp","entity":"LLC, Corp","portal":"sos.nh.gov","portalUrl":"https://www.sos.nh.gov/corporations/","what":"New Hampshire requires an annual report due April 1.","tip":"New Hampshire's April 1 deadline is easy to remember. Set a March reminder.","taxRate":0,"taxType":"No wage income tax (5% on dividends/interest)","taxPayUrl":"https://www.revenue.nh.gov/"},
   "new-jersey":{"name":"New Jersey","deadline":"Last day of anniversary month","fee":"$75 LLC / $75 Corp","entity":"LLC, Corp","portal":"njportal.com","portalUrl":"https://www.njportal.com/DOR/BusinessFormation","what":"New Jersey requires an annual report due in your anniversary month.","tip":"New Jersey processes online filings quickly. Have your registered agent information and business address handy.","taxRate":10.75,"taxType":"Top rate (graduated)","taxPayUrl":"https://www.njportal.com/dortaxation/accountlookup"},
   "new-mexico":{"name":"New Mexico","deadline":"No annual report required (LLC)","fee":"$0 LLC","entity":"LLC","portal":"sos.nm.gov","portalUrl":"https://www.sos.nm.gov/business-services/start-a-business/","what":"New Mexico LLCs have no annual report requirement. Corporations do file annually.","tip":"If you're an LLC in New Mexico, you have no annual report to file.","taxRate":5.9,"taxType":"Top rate (graduated)","taxPayUrl":"https://tap.state.nm.us/"},
   "new-york":{"name":"New York","deadline":"Biennial (every 2 years)","fee":"$9 LLC / $9 Corp","entity":"LLC, Corp","portal":"dos.ny.gov","portalUrl":"https://www.dos.ny.gov/corps/biennial_statement.html","what":"New York requires a biennial statement every two years. At just $9, the fee is minimal.","tip":"New York's $9 biennial fee is one of the lowest in the country. Note that New York LLCs also face a publication requirement.","taxRate":10.9,"taxType":"Top rate (graduated, NYC adds up to 3.876%)","taxPayUrl":"https://www.tax.ny.gov/pay/"},
-  "north-carolina":{"name":"North Carolina","deadline":"April 15","fee":"$200 LLC / $20 Corp","entity":"LLC, Corp","portal":"sosnc.gov","portalUrl":"https://www.sosnc.gov/online_services/search/by_title/_Business_Registration","what":"North Carolina requires an annual report due April 15. LLC fees ($200) are significantly higher than corporation fees ($20).","tip":"North Carolina's $200 LLC fee is on the higher end nationally. Budget for it each April.","taxRate":4.5,"taxType":"Flat rate","taxPayUrl":"https://www.ncdor.gov/"},
+  "north-carolina":{"name":"North Carolina","deadline":"April 15","fee":"$200 LLC / $25 Corp","entity":"LLC, Corp","portal":"sosnc.gov","portalUrl":"https://www.sosnc.gov/online_services/search/by_title/_Business_Registration","what":"North Carolina requires an annual report due April 15. LLC fees ($200) are much higher than corporation fees ($25). The first report is due the year after you form.","tip":"North Carolina's $200 LLC fee is on the higher end nationally. Budget for it each April.","taxRate":4.5,"taxType":"Flat rate","taxPayUrl":"https://www.ncdor.gov/"},
   "north-dakota":{"name":"North Dakota","deadline":"November 15","fee":"$50 LLC / $25 Corp","entity":"LLC, Corp","portal":"sos.nd.gov","portalUrl":"https://sos.nd.gov/business/business-services/annual-report","what":"North Dakota requires an annual report due November 15.","tip":"North Dakota's November 15 deadline is unique — set a reminder for October.","taxRate":2.5,"taxType":"Top rate (graduated)","taxPayUrl":"https://www.nd.gov/tax/"},
   "ohio":{"name":"Ohio","deadline":"No annual report required (LLC)","fee":"$0 LLC","entity":"LLC","portal":"sos.state.oh.us","portalUrl":"https://www.sos.state.oh.us/businesses/","what":"Ohio LLCs have no annual report requirement. Corporations must file a biennial report.","tip":"Ohio LLCs: no annual report needed. Corporations should check with the Ohio Secretary of State.","taxRate":3.75,"taxType":"Top rate (graduated)","taxPayUrl":"https://gateway.ohio.gov/"},
   "oklahoma":{"name":"Oklahoma","deadline":"Anniversary month of formation","fee":"$25 LLC / $25 Corp","entity":"LLC, Corp","portal":"sos.ok.gov","portalUrl":"https://www.sos.ok.gov/Corp/filing.aspx","what":"Oklahoma requires an annual certificate of compliance filed in your anniversary month.","tip":"Oklahoma's annual filing is called a 'Certificate of Compliance' but functions as an annual report.","taxRate":4.75,"taxType":"Flat rate","taxPayUrl":"https://oktap.tax.ok.gov/"},
@@ -397,14 +397,14 @@ const guides = {
   "south-carolina":{"name":"South Carolina","deadline":"No annual report required (LLC)","fee":"$0 LLC","entity":"LLC","portal":"sos.sc.gov","portalUrl":"https://businessfilings.sc.gov/BusinessFiling","what":"South Carolina LLCs have no annual report requirement. Corporations file annually.","tip":"South Carolina LLCs: no annual report required.","taxRate":6.4,"taxType":"Top rate (graduated)","taxPayUrl":"https://mydorway.dor.sc.gov/"},
   "south-dakota":{"name":"South Dakota","deadline":"Anniversary month of formation","fee":"$50 LLC / $50 Corp","entity":"LLC, Corp","portal":"sdsos.gov","portalUrl":"https://sdsos.gov/business-services/business-filings/","what":"South Dakota requires an annual report filed in your anniversary month.","tip":"South Dakota has no state income tax, making it attractive for businesses.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://dor.sd.gov/"},
   "tennessee":{"name":"Tennessee","deadline":"April 1","fee":"$300 minimum LLC","entity":"LLC, Corp","portal":"sos.tn.gov","portalUrl":"https://tnbear.tn.gov/ECommerce/FilingSearch.aspx","what":"Tennessee's annual report fee for LLCs is a minimum of $300 (calculated at $300 per member, $3,000 max).","tip":"Tennessee's LLC fee is member-based — a single-member LLC pays $300. The cap is $3,000 regardless of member count.","taxRate":0,"taxType":"No wage income tax (phased out 2021)","taxPayUrl":"https://tntap.tn.gov/"},
-  "texas":{"name":"Texas","deadline":"May 15 (Franchise Tax Report)","fee":"No fee if revenue under $2.47M","entity":"LLC, Corp","portal":"comptroller.texas.gov","portalUrl":"https://comptroller.texas.gov/taxes/franchise/","what":"Texas doesn't have a traditional annual report — instead, businesses file a franchise tax report due May 15. Most small businesses qualify for the No Tax Due threshold.","tip":"Even if you owe no franchise tax, you must still file the No Tax Due report by May 15.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://comptroller.texas.gov/taxes/"},
+  "texas":{"name":"Texas","deadline":"May 15 (Franchise Tax Report)","fee":"No tax due if revenue is under $2.65M","entity":"LLC, Corp","portal":"comptroller.texas.gov","portalUrl":"https://comptroller.texas.gov/taxes/franchise/","what":"Texas doesn't have a traditional annual report — instead, businesses file a franchise tax report due May 15. Most small businesses fall under the $2.65 million No Tax Due threshold (2026 report). You still file a Public Information Report or Ownership Information Report.","tip":"Even if you owe no franchise tax, you must still file the No Tax Due report and the Public Information or Ownership Information Report by May 15.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://comptroller.texas.gov/taxes/"},
   "utah":{"name":"Utah","deadline":"Anniversary month of formation","fee":"$18 LLC / $18 Corp","entity":"LLC, Corp","portal":"corporations.utah.gov","portalUrl":"https://corporations.utah.gov/","what":"Utah requires an annual report filed in your anniversary month. At just $18, Utah is one of the most affordable states.","tip":"Utah's $18 fee is a bargain. File in your anniversary month.","taxRate":4.65,"taxType":"Flat rate","taxPayUrl":"https://tap.utah.gov/"},
   "vermont":{"name":"Vermont","deadline":"Biennial (every 2 years) — March 15","fee":"$35 LLC / $35 Corp","entity":"LLC, Corp","portal":"sos.vermont.gov","portalUrl":"https://www.sos.vermont.gov/corporations/services-fees/","what":"Vermont requires a biennial report every two years, due March 15.","tip":"Vermont files every two years. Keep track of your cycle (even vs. odd years).","taxRate":8.75,"taxType":"Top rate (graduated)","taxPayUrl":"https://myvermont.vermont.gov/"},
   "virginia":{"name":"Virginia","deadline":"Last day of your registration month","fee":"$50 LLC / $100 Corp","entity":"LLC, Corp","portal":"scc.virginia.gov","portalUrl":"https://www.scc.virginia.gov/pages/Virginia-Businesses","what":"Virginia requires an annual report due in the last day of the month your business was registered.","tip":"Virginia's deadline is based on your specific registration month — not a universal date.","taxRate":5.75,"taxType":"Top rate (graduated)","taxPayUrl":"https://www.business.tax.virginia.gov/"},
-  "washington":{"name":"Washington","deadline":"Anniversary month of formation","fee":"$71 LLC / $71 Corp","entity":"LLC, Corp","portal":"dor.wa.gov","portalUrl":"https://dor.wa.gov/open-business/register-my-business","what":"Washington requires an annual report filed through the Business Licensing Service in your anniversary month.","tip":"Washington state processes annual reports through the Department of Revenue's Business Licensing Service, not the Secretary of State.","taxRate":0,"taxType":"No personal income tax (B&O tax on gross receipts)","taxPayUrl":"https://dor.wa.gov/"},
+  "washington":{"name":"Washington","deadline":"Last day of your formation month","fee":"$70 LLC / $70 Corp","entity":"LLC, Corp","portal":"sos.wa.gov","portalUrl":"https://ccfs.sos.wa.gov/","what":"Washington requires an annual report filed with the Secretary of State by the last day of the month your business was formed. You can file up to 180 days early. A $25 delinquency fee is added if your status is delinquent.","tip":"File online through the Secretary of State's Corporations and Charities Filing System. The Department of Revenue handles your B&O tax separately.","taxRate":0,"taxType":"No personal income tax (B&O tax on gross receipts)","taxPayUrl":"https://dor.wa.gov/"},
   "west-virginia":{"name":"West Virginia","deadline":"June 30","fee":"$25 LLC / $25 Corp","entity":"LLC, Corp","portal":"wvsos.gov","portalUrl":"https://apps.wv.gov/sos/businessentitysearch/","what":"West Virginia requires an annual report due June 30 each year.","tip":"West Virginia's $25 fee and June 30 deadline make it easy to stay compliant.","taxRate":5.12,"taxType":"Top rate (graduated)","taxPayUrl":"https://mytaxes.wva.us/"},
   "wisconsin":{"name":"Wisconsin","deadline":"Biennial (every 2 years) — Anniversary quarter","fee":"$25 LLC / $40 Corp","entity":"LLC, Corp","portal":"wdfi.wi.gov","portalUrl":"https://www.wdfi.org/fi/corps/forms/","what":"Wisconsin requires a biennial report every two years, due in the anniversary quarter of your formation.","tip":"Wisconsin's biennial filing is due in the quarter of your formation anniversary — not a fixed date.","taxRate":7.65,"taxType":"Top rate (graduated)","taxPayUrl":"https://tap.revenue.wi.gov/"},
-  "wyoming":{"name":"Wyoming","deadline":"Anniversary month of formation","fee":"$62 minimum LLC (based on assets)","entity":"LLC, Corp","portal":"wyomingbusiness.wyo.gov","portalUrl":"https://wyomingbusiness.wyo.gov/","what":"Wyoming requires an annual report filed in your anniversary month. The fee starts at $62 based on Wyoming-based assets.","tip":"Wyoming's fee is asset-based with a $62 minimum. Wyoming's privacy and tax benefits make it a popular formation state.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://wy.gov/"},
+  "wyoming":{"name":"Wyoming","deadline":"First day of your anniversary month","fee":"$60 minimum LLC (based on assets)","entity":"LLC, Corp","portal":"wyomingbusiness.wyo.gov","portalUrl":"https://wyomingbusiness.wyo.gov/","what":"Wyoming requires an annual report due on the first day of the anniversary month of formation. The license tax is $60 or two-tenths of a mill on assets located in Wyoming, whichever is greater. If it is not paid within 60 days of the due date, the entity is subject to dissolution.","tip":"Wyoming's fee is asset-based with a $60 minimum. Your first report is not due until your first anniversary. Wyoming's privacy and tax benefits make it a popular formation state.","taxRate":0,"taxType":"No personal income tax","taxPayUrl":"https://wy.gov/"},
 };
 
 const steps = [
@@ -419,6 +419,10 @@ function showGuide(slug) {
   const g = guides[slug];
   const card = document.getElementById('guideCard');
   if (!g) { card.classList.remove('visible'); return; }
+  // Switching states in the browser: drop the server-written FAQ and structured data for the first state.
+  const oldFaq = document.getElementById('faq'); if (oldFaq) oldFaq.remove();
+  document.querySelectorAll('script[type="application/ld+json"]').forEach(n => n.remove());
+  delete card.dataset.prerendered;
 
   document.getElementById('guideTitle').textContent = g.name + ' Annual Report Guide';
   document.getElementById('guideSubtitle').textContent = 'Annual report + tax payment guide for ' + g.name;
@@ -462,21 +466,33 @@ function showGuide(slug) {
 }
 
 // Build state grid
+// The server already writes these links into the page (so search engines can follow them).
+// If it did not, build them here.
 const grid = document.getElementById('stateGrid');
-Object.entries(guides).forEach(([slug, g]) => {
-  const a = document.createElement('a');
-  a.className = 'state-link';
-  a.href = '/guides/' + slug;
-  a.innerHTML = `${g.name} <span>${g.fee}</span>`;
-  a.addEventListener('click', e => { e.preventDefault(); document.getElementById('statePicker').value = slug; showGuide(slug); });
-  grid.appendChild(a);
+if (!grid.children.length) {
+  Object.entries(guides).forEach(([slug, g]) => {
+    const a = document.createElement('a');
+    a.className = 'state-link';
+    a.setAttribute('data-slug', slug);
+    a.href = '/guides/' + slug;
+    a.innerHTML = `${g.name} <span>${g.fee}</span>`;
+    grid.appendChild(a);
+  });
+}
+grid.querySelectorAll('a.state-link').forEach(a => {
+  a.addEventListener('click', e => { e.preventDefault(); const slug = a.getAttribute('data-slug'); document.getElementById('statePicker').value = slug; showGuide(slug); });
 });
 
 // Auto-load from URL
 const pathSlug = location.pathname.replace('/guides/', '').replace('/guides', '').replace('/', '');
 if (pathSlug && guides[pathSlug]) {
   document.getElementById('statePicker').value = pathSlug;
-  showGuide(pathSlug);
+  // A state page from the server is already filled in; only fill it from JavaScript if it is not.
+  if (document.getElementById('guideCard').dataset.prerendered) {
+    document.getElementById('calcState').value = pathSlug;
+  } else {
+    showGuide(pathSlug);
+  }
 }
 
 // ── Tax Calculator ──────────────────────────────────────────────────────
@@ -484,15 +500,16 @@ function fmt(n) {
   return '$' + Math.round(n).toLocaleString();
 }
 
-// Simplified 2024 federal brackets (single)
+// 2026 federal brackets and standard deduction (IRS Form 1040-ES, 2026)
+const STD_DEDUCTION = {married:32200, head:24150, single:16100};
 function federalTax(income, filing) {
   let brackets;
   if (filing === 'married') {
-    brackets = [[23200,0.10],[94300,0.12],[201050,0.22],[383900,0.24],[487450,0.32],[731200,0.35],[Infinity,0.37]];
+    brackets = [[24800,0.10],[100800,0.12],[211400,0.22],[403550,0.24],[512450,0.32],[768700,0.35],[Infinity,0.37]];
   } else if (filing === 'head') {
-    brackets = [[16550,0.10],[63100,0.12],[100500,0.22],[191950,0.24],[243700,0.32],[609350,0.35],[Infinity,0.37]];
+    brackets = [[17700,0.10],[67450,0.12],[105700,0.22],[201750,0.24],[256200,0.32],[640600,0.35],[Infinity,0.37]];
   } else {
-    brackets = [[11600,0.10],[47150,0.12],[100525,0.22],[191950,0.24],[243725,0.32],[609350,0.35],[Infinity,0.37]];
+    brackets = [[12400,0.10],[50400,0.12],[105700,0.22],[201775,0.24],[256225,0.32],[640600,0.35],[Infinity,0.37]];
   }
   let tax = 0, prev = 0;
   for (const [limit, rate] of brackets) {
@@ -520,9 +537,9 @@ function calculate() {
   const seTaxable = income * 0.9235;
   const seTax = (bizType !== 'scorp') ? seTaxable * 0.153 : 0;
 
-  // Federal income tax (income - half of SE tax as deduction, simplified)
+  // Federal income tax (income minus half of SE tax and the standard deduction, simplified)
   const fedDeduct = seTax / 2;
-  const fedTaxableIncome = Math.max(0, income - fedDeduct);
+  const fedTaxableIncome = Math.max(0, income - fedDeduct - (STD_DEDUCTION[filing] || STD_DEDUCTION.single));
   const fedTax = federalTax(fedTaxableIncome, filing);
 
   // State tax (flat rate on income, simplified)
