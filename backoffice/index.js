@@ -304,6 +304,85 @@ function createBackOffice(opts) {
     const t = rows.reduce((a, r) => ({ signups: a.signups + r.signups, finished: a.finished + r.finished, paying: a.paying + r.paying, nudged: a.nudged + r.nudged, nudged_finished: a.nudged_finished + r.nudged_finished }), { signups: 0, finished: 0, paying: 0, nudged: 0, nudged_finished: 0 });
     return { days, channels: rows, totals: t };
   });
+  /* ───────── growth: month-by-month signups, paying, cancellations, spend and cost per customer ───────── */
+  // Paying history is rebuilt from the Stripe events this server has recorded. It cannot see anything from before the
+  // webhook was connected, and founding (free) members never appear because they have no subscription.
+  api("get", "/growth", async (req, res, c) => {
+    const months = 6;
+    const grid = (await c.query(`select to_char(d, 'YYYY-MM') as month from generate_series(date_trunc('month', now()) - interval '${months - 1} months', date_trunc('month', now()), interval '1 month') d order by 1`)).rows.map((r) => r.month);
+    const cohort = (await c.query(`select to_char(date_trunc('month', created_at), 'YYYY-MM') as month, count(*)::int signups,
+        count(*) filter (where coalesce(onboarding_step,0) >= 12)::int finished from members
+        where created_at >= date_trunc('month', now()) - interval '${months - 1} months' group by 1`)).rows;
+    // A member counts as "new paying" in the month of their first paid event; "canceled" in the month their subscription ended.
+    const firstPaid = (await c.query(`select to_char(date_trunc('month', received_at), 'YYYY-MM') as month, count(*)::int n from (
+        select member_phone, min(received_at) as received_at from stripe_events
+        where status = 'applied' and member_phone is not null and type in ('checkout.session.completed','customer.subscription.created')
+        group by member_phone) x group by 1`)).rows;
+    const canceled = (await c.query(`select to_char(date_trunc('month', received_at), 'YYYY-MM') as month, count(distinct member_phone)::int n from stripe_events
+        where status = 'applied' and type = 'customer.subscription.deleted' and member_phone is not null group by 1`)).rows;
+    const now = (await c.query(`select count(*) filter (where m.subscription_status in ('active','trialing'))::int paying,
+        coalesce(sum(case when m.subscription_status not in ('active','trialing') or p.amount_cents is null then 0 when p.interval = 'year' then p.amount_cents / 12.0 else p.amount_cents end),0)::float as mrr_cents,
+        count(*) filter (where m.subscription_status in ('active','trialing') and p.price_id is null)::int unpriced,
+        (select count(*)::int from members) as members
+        from members m left join stripe_plans p on p.price_id = m.price_id`)).rows[0];
+    // Ask first whether the tables exist: a failed query would abort this request's whole transaction.
+    const have = (await c.query("select to_regclass('public.growth_spend') is not null and to_regclass('public.growth_snapshots') is not null as ok")).rows[0].ok;
+    let needsSql = !have, spend = [], spendEntries = [], snaps = [];
+    if (have) {
+      spend = (await c.query(`select to_char(date_trunc('month', spend_date), 'YYYY-MM') as month, sum(amount_cents)::int cents from growth_spend
+        where spend_date >= date_trunc('month', now())::date - interval '${months - 1} months' group by 1`)).rows;
+      spendEntries = (await c.query("select id, spend_date::text as spend_date, amount_cents, channel, note from growth_spend order by spend_date desc, created_at desc limit 50")).rows;
+      await c.query(`insert into growth_snapshots (snap_date, paying, mrr_cents, members)
+        values ((now() at time zone 'America/New_York')::date, $1, $2, $3)
+        on conflict (snap_date) do update set paying = excluded.paying, mrr_cents = excluded.mrr_cents, members = excluded.members, taken_at = now()`,
+        [now.paying, Math.round(now.mrr_cents), now.members]);
+      snaps = (await c.query("select snap_date::text as snap_date, paying, mrr_cents, members from growth_snapshots order by snap_date desc limit 90")).rows.reverse();
+    }
+    const by = (rows, key) => Object.fromEntries(rows.map((r) => [r.month, r[key]]));
+    const sg = by(cohort, "signups"), fn = by(cohort, "finished"), np = by(firstPaid, "n"), cn = by(canceled, "n"), sp = by(spend, "cents");
+    // Paying at the end of each month, worked backwards from today: today's count minus what changed in later months.
+    const rowsOut = []; let end = now.paying;
+    for (let i = grid.length - 1; i >= 0; i--) {
+      const mth = grid[i], newN = np[mth] || 0, canN = cn[mth] || 0;
+      rowsOut.unshift({ month: mth, signups: sg[mth] || 0, finished: fn[mth] || 0, new_paying: newN, canceled: canN, paying_end: Math.max(0, end), spend_cents: sp[mth] || 0 });
+      end = end - newN + canN;
+    }
+    rowsOut.forEach((r, i) => {
+      const start = i === 0 ? Math.max(0, end) : rowsOut[i - 1].paying_end;
+      r.paying_start = start;
+      r.churn_pct = start > 0 ? Math.round((r.canceled / start) * 1000) / 10 : null;
+      r.cost_per_signup_cents = r.spend_cents && r.signups ? Math.round(r.spend_cents / r.signups) : null;
+      r.cost_per_paying_cents = r.spend_cents && r.new_paying ? Math.round(r.spend_cents / r.new_paying) : null;
+    });
+    const eventsSeen = (await c.query("select count(*)::int n, min(received_at) as since from stripe_events")).rows[0];
+    // Months before the first recorded Stripe event cannot be judged, so they show a dash instead of a guess.
+    // With no events at all and nobody paying, every month is honestly zero.
+    const sinceMonth = eventsSeen.since ? new Date(eventsSeen.since).toISOString().slice(0, 7) : null;
+    rowsOut.forEach((r) => {
+      r.tracked = sinceMonth ? r.month >= sinceMonth : now.paying === 0;
+      if (!r.tracked) { r.new_paying = r.canceled = r.paying_end = r.paying_start = r.churn_pct = r.cost_per_paying_cents = null; }
+    });
+    return { months: rowsOut, now: { paying: now.paying, mrr_cents: Math.round(now.mrr_cents), unpriced: now.unpriced, members: now.members },
+      stripeConfigured: !!stripe && !!stripeWebhookSecret, eventsSince: eventsSeen.since, needsSql, spendEntries, snapshots: snaps };
+  });
+  api("post", "/spend", async (req, res, c, user) => {
+    const b = req.body || {};
+    const date = asDate(b.spend_date, "spend_date"); if (!date) throw bad("Choose the date you spent it.");
+    let cents = b.amount_cents;
+    if (cents === undefined || cents === null) { const d = Number(String(b.amount ?? "").replace(/[$,\s]/g, "")); cents = Math.round(d * 100); }
+    if (!Number.isInteger(cents) || cents <= 0 || cents > 100000000) throw bad("Amount must be more than $0 and at most $1,000,000.");
+    if (!(await c.query("select to_regclass('public.growth_spend') is not null as ok")).rows[0].ok) throw new HttpError(503, "Run the growth SQL file first (20261214000100_growth.sql).");
+    const r = await c.query("insert into growth_spend (spend_date, amount_cents, channel, note, created_by) values ($1,$2,$3,$4,$5) returning id", [date, cents, textOrNull(b.channel), textOrNull(b.note), user.id]);
+    await audit(c, user, "spend.add", r.rows[0].id, { amount_cents: cents, channel: textOrNull(b.channel) });
+    return { id: r.rows[0].id };
+  });
+  api("delete", "/spend/:id", async (req, res, c, user) => {
+    const r = await c.query("delete from growth_spend where id = $1 returning id", [req.params.id]);
+    if (!r.rows.length) throw new HttpError(404, "No such entry.");
+    await audit(c, user, "spend.delete", req.params.id, null);
+    return { ok: true };
+  });
+
   api("get", "/members/:phone", async (req, res, c) => {
     await c.query("select ff_expire_comps()");
     const phone = phoneOr400(req.params.phone, "phone");

@@ -60,7 +60,7 @@
   var fail = function (e) { if (e.message !== "signed out") notify(e.message, "bad"); };
 
   /* ───────── shell ───────── */
-  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["funnel", "Funnel"], ["members", "Members"], ["support", "Support"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
+  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["funnel", "Funnel"], ["growth", "Growth"], ["members", "Members"], ["support", "Support"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
   var FOLDER = '<svg viewBox="0 0 32 32" aria-hidden="true"><path class="fb" d="M3 9a3 3 0 0 1 3-3h6.5l3 3H26a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path class="ff" d="M3 14a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" opacity=".85"/></svg>';
   function shell(active, body) {
     app.innerHTML = '<div class="shell"><aside class="side"><div class="brand">FileFirm<small>Back Office</small></div>' +
@@ -157,6 +157,36 @@
       $("#f").innerHTML = '<div class="card"><div class="tw"><table><thead><tr><th>Channel</th><th>Signed up</th><th>Finished setup</th><th>Paying</th></tr></thead><tbody>' + (rows || '<tr><td colspan="4" class="faint">No signups in this period yet.</td></tr>') + '<tr><td><strong>All</strong></td><td>' + t.signups + "</td><td>" + t.finished + " <span class=\"faint\">(" + pc(t.finished, t.signups) + ")</span></td><td>" + t.paying + " <span class=\"faint\">(" + pc(t.paying, t.signups) + ")</span></td></tr></tbody></table></div></div>" +
         '<div class="card" style="margin-top:16px"><h2>Did the setup nudge help?</h2><p class="faint" style="margin:2px 0 8px">People who stalled in setup get one text after a day. This is how many of them finished afterward.</p><p>' + (t.nudged ? t.nudged_finished + " of " + t.nudged + " nudged members have finished setup (" + pc(t.nudged_finished, t.nudged) + "). Some may have finished anyway, so treat this as an upper bound." : "No one has been nudged yet.") + "</p></div>";
     } catch (e) { $("#f").innerHTML = '<div class="notice">Could not load the funnel: ' + esc(e.message) + "</div>"; }
+  }
+
+  async function viewGrowth() {
+    shell("growth", '<div class="eyebrow">Is it growing?</div><h1>Growth</h1><p class="lede">Signups, paying members, cancellations and what you spent, month by month. Cost per customer needs the spend you enter below. Nothing is estimated: a number you cannot judge yet shows a dash.</p><div id="g"><p class="faint">Loading…</p></div>');
+    try {
+      var d = await api("GET", "/growth"), n = d.now, rows = d.months;
+      var money = function (c) { return c == null ? "—" : usd(c); };
+      var dash = function (v) { return v == null ? "—" : v; };
+      var anyPaid = n.paying > 0 || rows.some(function (r) { return r.new_paying || r.canceled; });
+      var thisM = rows[rows.length - 1], lastM = rows[rows.length - 2];
+      var today = new Date(); var iso = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+      var notes = (d.needsSql ? '<div class="notice">Spend and the daily run-rate history need one SQL file first (20261214000100_growth.sql). Everything else below already works.</div>' : "") +
+        (!d.stripeConfigured ? '<div class="notice">Stripe is not connected yet, so paying members and run-rate show zero. That is real, not a guess. Free founding members are not counted as paying.</div>' : "") +
+        (d.stripeConfigured && d.eventsSince ? '<p class="faint" style="margin-bottom:12px">Paying history is rebuilt from Stripe events recorded since ' + esc(fdate(d.eventsSince)) + '. Months before that show a dash because they cannot be judged.</p>' : "");
+      var tiles = '<div class="grid">' + tile("Paying members", n.paying, "active or trialing, from Stripe") +
+        tile("Monthly run-rate (MRR)", d.stripeConfigured ? usd(n.mrr_cents) : "—", n.unpriced ? n.unpriced + " paying member(s) on a price not synced yet" : "active subscriptions × price") +
+        tile("Churn last month", lastM && lastM.churn_pct != null ? lastM.churn_pct + "%" : "—", lastM && lastM.churn_pct != null ? lastM.canceled + " of " + lastM.paying_start + " paying members left" : "needs paying members at the start of the month") +
+        tile("Cost per paying customer", thisM.cost_per_paying_cents != null ? usd(thisM.cost_per_paying_cents) : "—", thisM.cost_per_paying_cents != null ? "this month: " + usd(thisM.spend_cents) + " ÷ " + thisM.new_paying + " new" : "needs spend and a new paying member this month") + "</div>";
+      var tbl = '<div class="tw"><table><thead><tr><th>Month</th><th>Signed up</th><th>Finished setup</th><th>New paying</th><th>Canceled</th><th>Paying at end</th><th>Churn</th><th>Spend</th><th>Per signup</th><th>Per paying</th></tr></thead><tbody>' +
+        rows.slice().reverse().map(function (r) { return "<tr><td><strong>" + monthLabel(r.month) + "</strong></td><td>" + r.signups + "</td><td>" + r.finished + " <span class=\"faint\">(" + pct(r.finished, r.signups) + ")</span></td><td>" + dash(r.new_paying) + "</td><td>" + dash(r.canceled) + "</td><td>" + dash(r.paying_end) + "</td><td>" + (r.churn_pct == null ? "—" : r.churn_pct + "%") + "</td><td>" + (r.spend_cents ? usd(r.spend_cents) : "—") + "</td><td>" + money(r.cost_per_signup_cents) + "</td><td>" + money(r.cost_per_paying_cents) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+      // Run-rate trend: the last snapshot of each month. It only starts the day this page was first opened after the SQL ran.
+      var perMonth = {}; (d.snapshots || []).forEach(function (s0) { perMonth[s0.snap_date.slice(0, 7)] = s0; });
+      var mrrRows = Object.keys(perMonth).sort().map(function (k) { return { label: monthLabel(k), v: perMonth[k].mrr_cents }; });
+      var trend = d.needsSql ? "" : '<div class="card section"><h2>Run-rate by month</h2><p class="faint" style="margin:2px 0 8px">One reading is saved each day you open this page. History builds from the first day, so a single bar is normal at the start.</p>' + (mrrRows.length && anyPaid ? bars(mrrRows, usd) : '<div class="empty">' + (anyPaid ? "Collecting. Open this page again tomorrow." : "No paying members yet, so the run-rate is $0.") + "</div>") + "</div>";
+      var form = d.needsSql ? "" : '<div class="section"><h2>Record spend</h2><p class="faint" style="margin-bottom:10px">Money you spent to find customers: ads, events, a directory listing, a tool you pay for only to get signups. Your own time is not counted.</p>' +
+        '<form class="card row" data-form="spend"><label class="f">Date<input name="spend_date" type="date" value="' + iso + '" required/></label><label class="f">Amount ($)<input name="amount" inputmode="decimal" placeholder="50" size="9" required/></label>' +
+        '<label class="f grow">Where<input name="channel" placeholder="e.g. Facebook ads"/></label><label class="f grow">Note<input name="note" placeholder="optional"/></label><button class="btn" type="submit">Add</button></form></div>' +
+        '<div class="section"><h2>Recent spend</h2>' + (d.spendEntries.length ? '<div class="tw"><table><thead><tr><th>Date</th><th>Where</th><th>Amount</th><th>Note</th><th></th></tr></thead><tbody>' + d.spendEntries.map(function (e) { return "<tr><td>" + fdate(e.spend_date) + "</td><td>" + esc(e.channel || "—") + "</td><td>" + usd(e.amount_cents) + "</td><td class=\"wrap\">" + esc(e.note || "") + '</td><td><button class="btn ghost" data-act="delspend" data-id="' + esc(e.id) + '">Remove</button></td></tr>'; }).join("") + "</tbody></table></div>" : '<div class="empty">Nothing recorded yet.</div>') + "</div>";
+      $("#g").innerHTML = notes + tiles + '<div class="card section"><h2>Month by month</h2><p class="faint" style="margin:2px 0 8px">Paying at end is worked back from today using the cancellations and new subscriptions Stripe reported. Churn is canceled ÷ paying at the start of that month.</p>' + tbl + "</div>" + trend + form;
+    } catch (e) { fail(e); }
   }
 
   async function viewRetention() {
@@ -370,7 +400,7 @@
     var h = (location.hash || "#/dashboard").replace(/^#\//, "").split("/");
     var key = h[0];
     if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
-    ({ dashboard: viewDashboard, retention: viewRetention, funnel: viewFunnel, members: viewMembers, followups: viewFollowups, support: viewSupport, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
+    ({ dashboard: viewDashboard, retention: viewRetention, funnel: viewFunnel, growth: viewGrowth, members: viewMembers, followups: viewFollowups, support: viewSupport, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
   }
   window.addEventListener("hashchange", route);
 
@@ -387,6 +417,7 @@
         if (!r.ok) return renderLogin((r.data && r.data.error) || "Sign-in failed.");
         setSession(r.data); location.hash = "#/dashboard"; return route();
       }
+      if (kind === "spend") { await api("POST", "/spend", d); await viewGrowth(); return notify("Spend recorded."); }
       if (kind === "income") { await api("POST", "/income", d); await viewDashboard(); return notify("Income recorded."); }
       if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "", activity: d.activity || "", founder: d.founder || "" }; return viewMembers(); }
       if (kind === "member") { await api("PATCH", "/members/" + encodeURIComponent(f.dataset.phone), d); await viewMember(f.dataset.phone); return notify("Saved."); }
@@ -420,6 +451,7 @@
     var a = el.dataset.act;
     try {
       if (a === "signout") { setSession(null); return renderLogin(); }
+      if (a === "delspend") { if (!confirm("Remove this spend entry?")) return; await api("DELETE", "/spend/" + el.dataset.id); await viewGrowth(); return notify("Removed."); }
       if (a === "delincome") { if (!confirm("Remove this income entry?")) return; await api("DELETE", "/income/" + el.dataset.id); await viewDashboard(); return notify("Removed."); }
       if (a === "open") { location.hash = "#/members/" + encodeURIComponent(el.dataset.phone); return; }
       if (a === "sendfounder") { if (!confirm("Text this member the founder message now?")) return; var again = el.textContent.indexOf("again") >= 0; await api("POST", "/members/" + encodeURIComponent(el.dataset.phone) + "/founding/message", { again: again }); await viewMember(el.dataset.phone); return notify("Founder message sent."); }
