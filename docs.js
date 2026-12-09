@@ -97,9 +97,10 @@ function confirmation(r) {
   if (r.doc_type === "unreadable") return null;
   const bits = [r.vendor, r.amount_cents != null ? usd(r.amount_cents) : null, r.doc_date ? nice(r.doc_date) : null].filter(Boolean).join(", ");
   let m = `Filed ✓ ${LABEL[r.doc_type] || "document"}${bits ? ": " + bits : ""}.`;
+  // Letters and notices get a plain-English explanation; receipts and invoices don't need one.
+  if (r.summary && r.doc_type !== "receipt" && r.doc_type !== "invoice") m += ` ${r.summary}`;
   if (r.due_date && r.pending) m += ` Due ${nice(r.due_date)}: ${r.pending}. Reply YES and I'll remind you before it's due, or NO to skip.`;
   else if (r.due_date) m += ` I noted a due date of ${nice(r.due_date)}.`;
-  else if (r.summary && (r.doc_type === "mail" || r.doc_type === "legal" || r.doc_type === "tax")) m += ` ${r.summary}`;
   if (r.confidence < 0.6) m += " I wasn't fully sure about this one, so I flagged it for a quick review.";
   return m;
 }
