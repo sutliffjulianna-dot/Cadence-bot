@@ -80,7 +80,7 @@ function queueExplainer(user, from) {
   setTimeout(async () => {
     try {
       await twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN).messages.create({
-        body: `Quick note on what else FileFirm does 📸 Text me a photo of any receipt, tax paper or mail and I'll read it, file it by date, and keep a short summary. At tax time you can save a month or a year to your phone or computer, or print a statement for your tax preparer. 🔒 Your files are private to your account. Photo filing is part of FileFirm ($29/mo); reminders are free.`,
+        body: `Quick note on what else FileFirm does 📸 You can text me a photo of any receipt, tax paper or piece of mail (up to 5 at a time). I read it, file it by date, and write a short summary. It's saved privately in your account, and you can see everything any time on your dashboard at getfilefirm.com/app/ (Records tab). Enter your phone number there and I'll text you a code. At tax time you can save your records to your phone or computer, or print a statement for your tax preparer. Photo filing is part of FileFirm ($29/mo); reminders are free.`,
         from: process.env.TWILIO_PHONE_NUMBER, to: from });
     } catch (err) { console.error("explainer send error:", err.message); }
   }, 4000);
@@ -459,6 +459,16 @@ app.post("/sms", twilioGuard, async (req, res) => {
       let msg = r.filed.join("\n");
       if (r.needsCategory) msg += (msg ? "\n\n" : "") + (r.filed.length ? "One more I couldn't read clearly." : "Got it. I saved that.") + askCategory;
       if (r.failed) msg += `\n\n${r.failed} photo${r.failed > 1 ? "s" : ""} couldn't be saved, so please send ${r.failed > 1 ? "them" : "it"} again.`;
+      // The first time something is filed, say where it lives. After that the confirmation stays short.
+      // "First" is judged from the documents table itself, so nothing about the member is rewritten from here.
+      if (r.filed.length) {
+        let first = false;
+        try {
+          const { count } = await supabase.from("documents").select("id", { count: "exact", head: true }).eq("member_phone", from).eq("status", "filed");
+          first = typeof count === "number" && count <= r.filed.length;
+        } catch (e) { /* the tip is a nicety; never lose the confirmation over it */ }
+        if (first) msg += "\n\nSaved privately in your account. Find it any time under Records on your dashboard: getfilefirm.com/app/ (text DASHBOARD for the link).";
+      }
       return msg;
     };
 
@@ -518,10 +528,10 @@ app.post("/sms", twilioGuard, async (req, res) => {
         await saveUser(user);
 
         const confirmMsg = category === "receipt"
-          ? `Filed as a receipt. ✓ I'll categorize it and add it to your records. Text me another anytime.`
+          ? `Filed as a receipt. ✓ It's saved privately under Records on your dashboard: getfilefirm.com/app/. Text me another anytime.`
           : category === "mail"
-          ? `Filed as mail. ✓ I've saved it to your documents. If there's a deadline or action needed, I'll let you know.`
-          : `Filed. ✓ I've saved it to your documents.`;
+          ? `Filed as mail. ✓ It's saved privately under Records on your dashboard: getfilefirm.com/app/. If there's a deadline or action needed, I'll let you know.`
+          : `Filed. ✓ It's saved privately under Records on your dashboard: getfilefirm.com/app/.`;
 
         return reply(res, confirmMsg);
       } catch (err) {
@@ -578,20 +588,20 @@ app.post("/sms", twilioGuard, async (req, res) => {
   }
 
   if (input === "dashboard" || input === "login") {
-    return reply(res, "Your FileFirm dashboard: https://getfilefirm.com/app/ . Enter this phone number and I'll text you a one-time code. You'll see everything you've filed and your deadlines.");
+    return reply(res, "Your FileFirm dashboard: https://getfilefirm.com/app/ . Enter this phone number and I'll text you a one-time code. You'll see your deadlines, every photo and document you've filed (under Records), and your tax payments, and you can save or print your records.");
   }
 
   // Twilio answers the word HELP itself (carrier rules), so MENU is how people reach this list.
   if (input === "help" || input === "menu") {
     return reply(res,
-      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nSUPPORT — ask Julianna a question\nSTOP — opt out anytime\n\nQuestions? Just text me, or email hello@getfilefirm.com. getfilefirm.com`
+      `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nDASHBOARD — see your deadlines and everything you've filed\nSUPPORT — ask Julianna a question\nSTOP — opt out anytime\n\nQuestions? Just text me, or email hello@getfilefirm.com. getfilefirm.com`
     );
   }
 
   if (input === "status") {
     const reportInfo = user.data.state ? getStateReport(user.data.state) : "unknown";
     return reply(res,
-      `Here's your snapshot, ${user.data.name || "friend"}:\n\n🏢 ${user.data.businessName || "Business"}\n📍 ${user.data.state || "State not set"} · ${user.data.entityType || "Entity not set"}\n📅 Annual report: ${reportInfo}\n💰 Tax savings: I'm tracking this\n\nNothing urgent on my end right now. I'll reach out when something comes up. — Cadence 🤝`
+      `Here's your snapshot, ${user.data.name || "friend"}:\n\n🏢 ${user.data.businessName || "Business"}\n📍 ${user.data.state || "State not set"} · ${user.data.entityType || "Entity not set"}\n📅 Annual report: ${reportInfo}\n💰 Tax savings: I'm tracking this\n\nNothing urgent on my end right now. I'll reach out when something comes up.\n\nSee your deadlines and filed documents any time: getfilefirm.com/app/ — Cadence 🤝`
     );
   }
 
@@ -890,7 +900,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
     const reportInfo = getStateReport(user.data.state);
 
     // Send wrap-up summary
-    const summaryMsg = `We're all set, ${user.data.name || "friend"}. Here's what I've got on you:\n\n🏢 ${user.data.businessName || "Your business"}\n📍 ${user.data.state} · ${user.data.entityType}\n📅 Annual report: ${reportInfo}\n💰 Tax savings target: $${est.low.toLocaleString()}–$${est.high.toLocaleString()}/month\n\nI'll reach out before anything is due. You won't hear from me unless something needs your attention — and when I do text, it matters.\n\nYou've got this. 🤝 — Cadence`;
+    const summaryMsg = `We're all set, ${user.data.name || "friend"}. Here's what I've got on you:\n\n🏢 ${user.data.businessName || "Your business"}\n📍 ${user.data.state} · ${user.data.entityType}\n📅 Annual report: ${reportInfo}\n💰 Tax savings target: $${est.low.toLocaleString()}–$${est.high.toLocaleString()}/month\n\nI'll reach out before anything is due. You won't hear from me unless something needs your attention — and when I do text, it matters.\n\n📸 Any time, text me a photo of a receipt, tax paper or mail and I'll file it (FileFirm plan, text UPGRADE).\n💻 Your dashboard at getfilefirm.com/app/ shows your deadlines and everything filed. Text DASHBOARD if you need the link.\n\nYou've got this. 🤝 — Cadence`;
 
     // Send vCard follow-up once — guard against double-send (Twilio retries, rollbacks, etc.)
     if (!user.data.contactSent) {
