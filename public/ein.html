@@ -28,7 +28,7 @@
 :root{
   --bg:#FFFFFF;--surface:#fff;--border:#D6CCB9;
   --fg:#071E3B;--fg-muted:#4A5568;--fg-subtle:#8A8070;
-  --accent:#3B8DFF;--accent-dark:#2A6FD6;--accent-pale:#EBF3FF;
+  --on-accent:#fff;--accent:#3B8DFF;--accent-dark:#2A6FD6;--accent-pale:#EBF3FF;
   --navy:#071E3B;--navy-mid:#0F2E55;
   --green:#059669;--green-pale:#ECFDF5;--green-border:#6EE7B7;
   --orange:#D97706;--orange-pale:#FFFBEB;
@@ -40,7 +40,7 @@
   --accent:#5BA3FF;--accent-dark:#4A8FE8;--accent-pale:#0C1E38;
   --navy:#0D1B30;--navy-mid:#132840;
   --green:#34D399;--green-pale:#022c22;--green-border:#065f46;
-  --orange:#FBBF24;--orange-pale:#1c1400;
+  --orange:#FBBF24;--orange-pale:#1c1400;--on-accent:#071020;
   --purple:#A78BFA;--purple-pale:#1e1030;
   color-scheme:dark;
 }}
@@ -68,7 +68,7 @@ body{
 .nav-tagline{font-size:11px;font-style:italic;font-family:'Playfair Display',Georgia,serif;color:var(--fg-subtle)}
 @media(prefers-color-scheme:dark){.nav-wordmark{color:var(--fg)}}
 
-.nav-cta{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:8px 18px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
+.nav-cta{background:var(--accent);color:var(--on-accent);border:none;border-radius:8px;padding:8px 18px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
 @media(max-width:480px){.nav-tagline{display:none}}
 
 /* ── Hero ── */
@@ -160,7 +160,7 @@ body{
 .cta-section{background:var(--navy);border-radius:16px;padding:48px 44px;text-align:center;color:#fff;margin-bottom:80px}
 .cta-section h2{font-family:'Space Grotesk',sans-serif;font-size:26px;font-weight:700;margin-bottom:10px}
 .cta-section p{font-size:15px;opacity:.85;margin-bottom:28px;max-width:420px;margin-left:auto;margin-right:auto}
-.cta-btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;border-radius:10px;padding:14px 32px;font-weight:700;font-size:15px}
+.cta-btn{display:inline-block;background:var(--accent);color:var(--on-accent);text-decoration:none;border-radius:10px;padding:14px 32px;font-weight:700;font-size:15px}
 .cta-link{display:block;margin-top:14px;font-size:13px;opacity:.6;color:#fff;text-decoration:none}
 .cta-link:hover{opacity:.85}
 @media(max-width:600px){.cta-section{padding:32px 24px}}
