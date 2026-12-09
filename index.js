@@ -921,6 +921,10 @@ app.get("/cadence.vcf", (req, res) => {
 });
 
 // ── State Guides ──────────────────────────────────────────────────────────
+app.get("/partners", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "partners.html"));
+});
+
 app.get("/guides", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "guides.html"));
 });
@@ -966,7 +970,7 @@ app.get("/robots.txt", (req, res) => {
 app.get("/sitemap.xml", (req, res) => {
   let slugs = [];
   try { slugs = Object.keys(loadGuides().data); } catch (e) { /* sitemap still lists the main pages */ }
-  const urls = ["/", "/guides", "/ein.html", ...slugs.map((x) => "/guides/" + x)];
+  const urls = ["/", "/guides", "/partners", "/ein.html", ...slugs.map((x) => "/guides/" + x)];
   res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     urls.map((u) => `  <url><loc>${SITE}${u}</loc></url>`).join("\n") + `\n</urlset>\n`);
 });
