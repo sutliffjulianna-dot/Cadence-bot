@@ -452,12 +452,15 @@ app.post("/sms", twilioGuard, async (req, res) => {
     const creds = { sid: process.env.TWILIO_ACCOUNT_SID, token: process.env.TWILIO_AUTH_TOKEN };
     const askCategory = "\n\nIs this a receipt or a piece of mail?\n\n1️⃣ Receipt\n2️⃣ Mail or government document\n3️⃣ Something else";
 
+    // During setup, YES/NO and 1/2/3 would be taken as setup answers, so those questions are held until the wrap-up.
+    const midSetup = step < 12;
     const finish = async () => {
       const r = await docs.fileIncoming({ supabase, phone: from, media, creds });
-      if (r.needsCategory) { user.data.lastPhotoReceived = new Date().toISOString(); await saveUser(user); }
+      if (r.needsCategory && !midSetup) { user.data.lastPhotoReceived = new Date().toISOString(); await saveUser(user); }
       if (!r.saved) return "I couldn't save that photo. Please try sending it again in a minute.";
       let msg = r.filed.join("\n");
-      if (r.needsCategory) msg += (msg ? "\n\n" : "") + (r.filed.length ? "One more I couldn't read clearly." : "Got it. I saved that.") + askCategory;
+      if (midSetup) msg = msg.split(" Reply YES and I'll remind you before it's due, or NO to skip.").join(" I'll ask about a reminder once your setup is done.");
+      if (r.needsCategory) msg += (msg ? "\n\n" : "") + (r.filed.length ? "One more I couldn't read clearly." : "Got it. I saved that.") + (midSetup ? " I'll ask what it is once your setup is done." : askCategory);
       if (r.failed) msg += `\n\n${r.failed} photo${r.failed > 1 ? "s" : ""} couldn't be saved, so please send ${r.failed > 1 ? "them" : "it"} again.`;
       // The first time something is filed, say where it lives. After that the confirmation stays short.
       // "First" is judged from the documents table itself, so nothing about the member is rewritten from here.
@@ -900,7 +903,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
     const reportInfo = getStateReport(user.data.state);
 
     // Send wrap-up summary
-    const summaryMsg = `We're all set, ${user.data.name || "friend"}. Here's what I've got on you:\n\n🏢 ${user.data.businessName || "Your business"}\n📍 ${user.data.state} · ${user.data.entityType}\n📅 Annual report: ${reportInfo}\n💰 Tax savings target: $${est.low.toLocaleString()}–$${est.high.toLocaleString()}/month\n\nI'll reach out before anything is due. You won't hear from me unless something needs your attention — and when I do text, it matters.\n\n📸 Any time, text me a photo of a receipt, tax paper or mail and I'll file it (FileFirm plan, text UPGRADE).\n💻 Your dashboard at getfilefirm.com/app/ shows your deadlines and everything filed. Text DASHBOARD if you need the link.\n\nYou've got this. 🤝 — Cadence`;
+    let summaryMsg = `We're all set, ${user.data.name || "friend"}. Here's what I've got on you:\n\n🏢 ${user.data.businessName || "Your business"}\n📍 ${user.data.state} · ${user.data.entityType}\n📅 Annual report: ${reportInfo}\n💰 Tax savings target: $${est.low.toLocaleString()}–$${est.high.toLocaleString()}/month\n\nI'll reach out before anything is due. You won't hear from me unless something needs your attention — and when I do text, it matters.\n\n📸 Any time, text me a photo of a receipt, tax paper or mail and I'll file it (FileFirm plan, text UPGRADE).\n💻 Your dashboard at getfilefirm.com/app/ shows your deadlines and everything filed. Text DASHBOARD if you need the link.\n\nYou've got this. 🤝 — Cadence`;
 
     // Send vCard follow-up once — guard against double-send (Twilio retries, rollbacks, etc.)
     if (!user.data.contactSent) {
@@ -929,6 +932,21 @@ app.post("/sms", twilioGuard, async (req, res) => {
         }
       }, 3000);
     }
+
+    // Questions held back from photos sent during setup
+    try {
+      const { data: pend } = await supabase.from("deadlines").select("title,due_date").eq("member_phone", from).eq("status", "pending");
+      if (pend && pend.length) {
+        summaryMsg += "\n\nOne thing from the photos you sent: " + pend.map((p) => `${p.title}, due ${p.due_date}`).join("; ") + ". Reply YES and I'll remind you before it's due, or NO to skip.";
+      } else {
+        const { data: rec } = await supabase.from("documents").select("id").eq("member_phone", from).eq("status", "received").limit(1);
+        if (rec && rec.length) {
+          user.data.lastPhotoReceived = new Date().toISOString();
+          await saveUser(user);
+          summaryMsg += "\n\nYou also sent a photo I couldn't read clearly. Is it a receipt or a piece of mail?\n\n1️⃣ Receipt\n2️⃣ Mail or government document\n3️⃣ Something else";
+        }
+      }
+    } catch (e) { /* held questions are a nicety; never lose the wrap-up */ }
 
     return reply(res, summaryMsg);
   }
