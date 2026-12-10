@@ -63,7 +63,7 @@ if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.e
   } catch (err) { console.error("[billing] failed to start (SMS bot is unaffected):", err.message); }
   // Support inbox: SUPPORT_ALERT_PHONE is the owner's mobile number. Without it, questions are saved and shown in Back Office only.
   support = supportLib.createSupport({ supabase, send, alertPhone: process.env.SUPPORT_ALERT_PHONE });
-  memberApp.mountMemberApp(app, supabase, send, billing, support);
+  memberApp.mountMemberApp(app, supabase, send, billing, support, (st) => { try { const d = loadGuides().data; const k = Object.keys(d).find((x) => d[x].name && d[x].name.toLowerCase() === String(st).toLowerCase().trim()); return k ? d[k] : null; } catch (e) { return null; } });
 }
 
 // Filing photos and links is the paid part. If we cannot tell (database hiccup), let it through rather than block a paying member.
