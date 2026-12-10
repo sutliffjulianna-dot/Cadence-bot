@@ -29,13 +29,13 @@ function readSession(secret, token, now = Date.now()) {
 const hashCode = (secret, phone, code) => crypto.createHmac("sha256", secret).update("code|" + phone + "|" + code).digest("hex");
 function cookies(req) { const out = {}; String(req.headers.cookie || "").split(";").forEach((c) => { const i = c.indexOf("="); if (i > 0) out[c.slice(0, i).trim()] = decodeURIComponent(c.slice(i + 1).trim()); }); return out; }
 
-const FOLDERS = ["tax", "receipts", "mail", "insurance", "legal", "bank", "other"];
+const FOLDERS = ["tax", "receipts", "mail", "insurance", "legal", "bank", "formation", "other"];
 const UPLOAD_TYPES = { "image/jpeg": [[0xff, 0xd8, 0xff]], "image/png": [[0x89, 0x50, 0x4e, 0x47]], "image/gif": [[0x47, 0x49, 0x46, 0x38]], "image/webp": [[0x52, 0x49, 0x46, 0x46]], "application/pdf": [[0x25, 0x50, 0x44, 0x46, 0x2d]] };
 const MAX_UPLOAD = 10 * 1024 * 1024, MAX_DOCS = 1000;
 const hasMagic = (buf, type) => (UPLOAD_TYPES[type] || []).some((sig) => sig.every((b, i) => buf[i] === b)) && (type !== "image/webp" || buf.slice(8, 12).toString() === "WEBP");
 const isoDate = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x)) ? x : null);
 
-function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }), billing = null, support = null, exporter = null }) {
+function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), secureCookie = true, ai = docsLib.aiEnabled, readImage = (buffer, mime) => docsLib.readDocument({ buffer, mime }), billing = null, support = null, exporter = null, guideFor = null }) {
   if (!secret) throw new Error("member app needs a secret");
   const router = express.Router();
   const hits = new Map(); // per-IP throttle for code requests and attempts
@@ -126,7 +126,9 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
       const tax_payments = (tpQ.data || []).sort((a, b) => ((a.due_date || "9999") > (b.due_date || "9999") ? 1 : -1)).map((x) => pick(x, ["id", "title", "jurisdiction", "tax_year", "due_date", "amount_cents", "status", "paid_on", "verified_on", "proof_document_id", "note"]));
       const paid = billing ? billing.hasPaidAccess(m, now()) : true;
       const thread = support ? await support.thread(phone) : null;
-      res.json({ member, documents, deadlines, tax_payments, access: { paid, can_manage: !!m.stripe_customer_id }, support: thread });
+      let guide = null;
+      try { const g = guideFor && m.state ? guideFor(m.state) : null; if (g) guide = { name: g.name, deadline: g.deadline || null, fee: g.fee || null, portal: g.portal || null, portalUrl: /^https:\/\//.test(g.portalUrl || "") ? g.portalUrl : null, slug: String(g.name || "").toLowerCase().replace(/\s+/g, "-") }; } catch (e) { guide = null; }
+      res.json({ member, documents, deadlines, tax_payments, access: { paid, can_manage: !!m.stripe_customer_id }, support: thread, guide });
     } catch (e) { console.error("[member] me:", e.message); res.status(500).json({ error: "Could not load your dashboard." }); }
   });
 
@@ -358,11 +360,11 @@ function createMemberApp({ supabase, sendSms, secret, now = () => Date.now(), se
   return router;
 }
 
-function mountMemberApp(app, supabase, twilioSend, billing = null, support = null) {
+function mountMemberApp(app, supabase, twilioSend, billing = null, support = null, guideFor = null) {
   const secret = process.env.MEMBER_SESSION_SECRET || (process.env.SUPABASE_SERVICE_ROLE_KEY ? crypto.createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY).update("ff-member-session-v1").digest("hex") : null);
   if (!secret) { console.warn("[member] dashboard disabled: no session secret available"); return; }
   app.set("trust proxy", 1);
-  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret, billing, support, exporter: exportsLib.createExporter({ supabase, sendSms: twilioSend }) }));
+  app.use(createMemberApp({ supabase, sendSms: twilioSend, secret, billing, support, guideFor, exporter: exportsLib.createExporter({ supabase, sendSms: twilioSend }) }));
 }
 
 module.exports = { createMemberApp, mountMemberApp, normalizePhone, makeSession, readSession };

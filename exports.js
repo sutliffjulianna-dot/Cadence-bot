@@ -8,7 +8,7 @@ const { ZipArchive } = require("archiver");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const MAX_FILES = 400, MAX_BYTES = 250 * 1024 * 1024, LINK_TTL_MS = 15 * 60 * 1000, MAX_LINKS_PER_HOUR = 5;
 const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "application/pdf": "pdf" };
-const FOLDER_NAMES = { tax: "Tax", receipts: "Receipts", mail: "Mail", insurance: "Insurance", legal: "Legal", bank: "Bank", other: "Other" };
+const FOLDER_NAMES = { tax: "Tax", receipts: "Receipts", mail: "Mail", insurance: "Insurance", legal: "Legal", bank: "Bank", formation: "Formation", other: "Other" };
 const KIND_NAMES = { receipt: "Receipt", invoice: "Invoice", mail: "Mail", tax: "Tax", legal: "Legal", insurance: "Insurance", bank: "Bank", license: "License", other: "Document", unreadable: "Unreadable" };
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
