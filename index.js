@@ -231,7 +231,7 @@ function getStateReport(state) {
 // ════════════════════════════════════════════════════════════════════════
 app.post("/signup", async (req, res) => {
   try {
-    const { firstName, phone, email, state, entityType, smsConsent, ref, utm } = req.body;
+    const { firstName, phone, email, state, entityType, smsConsent, ref, utm, formation } = req.body;
     // Campaign tags from the link they came in on. Only three short, plain-text fields are kept.
     const utmClean = {};
     if (utm && typeof utm === "object") for (const k of ["source", "medium", "campaign"]) { const v = utm[k]; if (typeof v === "string" && /^[\w .+-]{1,60}$/.test(v.trim())) utmClean[k] = v.trim(); }
@@ -289,6 +289,12 @@ app.post("/signup", async (req, res) => {
       ({ error: insertErr } = await supabase.from("members").insert(newMember));
     }
     if (insertErr) console.error("[signup] insert failed:", insertErr.message);
+    // From the /formation page: put the request in the support inbox so it texts the owner and shows in Back Office.
+    if (formation && typeof formation === "object" && support) {
+      const biz = typeof formation.business === "string" ? formation.business.replace(/[\r\n]+/g, " ").trim().slice(0, 120) : "";
+      try { await support.submit({ phone: e164, body: `FORMATION REQUEST (web form): ${String(state).slice(0, 40)}, ${String(entityType || "business").slice(0, 30)}${biz ? ", business name: " + biz : ""}. Text them the price and what you need.`, channel: "web" }); }
+      catch (e) { console.error("[signup] formation request not saved:", e.message); }
+    }
 
     // Update session cache
     sessionCache[e164] = {
@@ -1007,6 +1013,21 @@ function loadGuides() {
   const steps = require("vm").runInNewContext("(" + html.slice(sa + "const steps = ".length, sb + 2) + ")");
   return (guideCache = { html, data, steps });
 }
+// ── Formation page: the filing service. State list comes from the states whose guide data we have checked. ──
+const formationFees = require("./formationFees");
+app.get("/formation", (req, res) => {
+  let g;
+  try { g = loadGuides(); } catch (e) { console.error("[formation] guide data:", e.message); return res.redirect(302, "/"); }
+  const ga = g.data.georgia || {};
+  const slugs = Object.keys(g.data).filter((k) => guideSeo.VERIFIED.has(k)).sort((a, b) => g.data[a].name.localeCompare(g.data[b].name));
+  const ff = formationFees.georgia;
+  const feeList = Object.keys(formationFees).map((k) => `<li><strong>${escHtml(formationFees[k].name)}</strong> ${escHtml(formationFees[k].llcFee)}</li>`).join("");
+  const fill = { GA_FEE: escHtml(ff ? ff.llcFee.split(" (")[0] : "Confirmed before we file"), GA_ANNUAL: escHtml(ga.fee || ""), GA_DEADLINE: escHtml(ga.deadline || ""), GA_AGENT: escHtml(ff ? ff.registeredAgent : ""), STATE_COUNT: String(slugs.length), FEE_LIST: feeList,
+    STATE_CHIPS: slugs.map((k) => `<a href="/guides/${k}">${escHtml(g.data[k].name)}</a>`).join(""), STATE_OPTIONS: slugs.map((k) => `<option>${escHtml(g.data[k].name)}</option>`).join("") };
+  const html = require("fs").readFileSync(path.join(__dirname, "public", "formation.html"), "utf8").replace(/\{\{(\w+)\}\}/g, (m, k) => (k in fill ? fill[k] : m));
+  res.set("Cache-Control", "public, max-age=300").type("html").send(html);
+});
+
 app.get("/guides/:state", (req, res) => {
   let g;
   try { g = loadGuides(); } catch (e) { console.error("[guides] could not read state data:", e.message); return res.sendFile(path.join(__dirname, "public", "guides.html")); }
@@ -1039,7 +1060,7 @@ app.get("/robots.txt", (req, res) => {
 app.get("/sitemap.xml", (req, res) => {
   let slugs = [];
   try { slugs = Object.keys(loadGuides().data); } catch (e) { /* sitemap still lists the main pages */ }
-  const urls = ["/", "/guides", "/partners", "/ein.html", ...slugs.map((x) => "/guides/" + x)];
+  const urls = ["/", "/formation", "/guides", "/partners", "/ein.html", ...slugs.map((x) => "/guides/" + x)];
   res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     urls.map((u) => `  <url><loc>${SITE}${u}</loc>${u.startsWith("/guides/") ? `<lastmod>${guideSeo.CHECKED_ISO}</lastmod>` : ""}</url>`).join("\n") + `\n</urlset>\n`);
 });
