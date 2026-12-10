@@ -291,8 +291,9 @@ app.post("/signup", async (req, res) => {
     if (insertErr) console.error("[signup] insert failed:", insertErr.message);
     // From the /formation page: put the request in the support inbox so it texts the owner and shows in Back Office.
     if (formation && typeof formation === "object" && support) {
+      const addons = Array.isArray(formation.addons) ? formation.addons.filter((x) => formationPricing.addons.some((a) => a.id === x)).join(", ") : "";
       const biz = typeof formation.business === "string" ? formation.business.replace(/[\r\n]+/g, " ").trim().slice(0, 120) : "";
-      try { await support.submit({ phone: e164, body: `FORMATION REQUEST (web form): ${String(state).slice(0, 40)}, ${String(entityType || "business").slice(0, 30)}${biz ? ", business name: " + biz : ""}. Text them the price and what you need.`, channel: "web" }); }
+      try { await support.submit({ phone: e164, body: `FORMATION REQUEST (web form): ${String(state).slice(0, 40)}, ${String(entityType || "business").slice(0, 30)}${biz ? ", business name: " + biz : ""}${addons ? ", add-ons: " + addons : ""}. Text them the price and what you need.`, channel: "web" }); }
       catch (e) { console.error("[signup] formation request not saved:", e.message); }
     }
 
@@ -1014,16 +1015,18 @@ function loadGuides() {
   return (guideCache = { html, data, steps });
 }
 // ── Formation page: the filing service. State list comes from the states whose guide data we have checked. ──
-const formationFees = require("./formationFees");
+const formationFees = require("./formationFees"), formationPricing = require("./formationPricing");
 app.get("/formation", (req, res) => {
   let g;
   try { g = loadGuides(); } catch (e) { console.error("[formation] guide data:", e.message); return res.redirect(302, "/"); }
   const ga = g.data.georgia || {};
   const slugs = Object.keys(g.data).filter((k) => guideSeo.VERIFIED.has(k)).sort((a, b) => g.data[a].name.localeCompare(g.data[b].name));
   const ff = formationFees.georgia;
-  const feeList = Object.keys(formationFees).map((k) => `<li><strong>${escHtml(formationFees[k].name)}</strong> ${escHtml(formationFees[k].llcFee)}</li>`).join("");
-  const fill = { GA_FEE: escHtml(ff ? ff.llcFee.split(" (")[0] : "Confirmed before we file"), GA_ANNUAL: escHtml(ga.fee || ""), GA_DEADLINE: escHtml(ga.deadline || ""), GA_AGENT: escHtml(ff ? ff.registeredAgent : ""), STATE_COUNT: String(slugs.length), FEE_LIST: feeList,
-    STATE_CHIPS: slugs.map((k) => `<a href="/guides/${k}">${escHtml(g.data[k].name)}</a>`).join(""), STATE_OPTIONS: slugs.map((k) => `<option>${escHtml(g.data[k].name)}</option>`).join("") };
+  const feesJson = JSON.stringify(Object.fromEntries(Object.keys(formationFees).map((k) => [formationFees[k].name, formationFees[k].llcFee]))).replace(/</g, "\\u003c");
+  const fill = { PRICE: String(formationPricing.packagePrice), STATE_COUNT: String(slugs.length), STATE_OPTIONS: slugs.map((k) => `<option>${escHtml(g.data[k].name)}</option>`).join(""), FEES_JSON: feesJson,
+    ADDONS_STATIC: formationPricing.addons.map((x) => `<div class="r" style="display:flex;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid #E1E6F2"><span><strong>${escHtml(x.label)}</strong><small style="display:block;color:#5A6A80;font-size:14px;line-height:1.4">${escHtml(x.note)}</small></span><b>+$${x.price}${x.per ? "/" + escHtml(x.per) : ""}</b></div>`).join(""),
+    INCLUDES: formationPricing.includes.map((x) => `<li>${escHtml(x)}</li>`).join(""),
+    ADDONS: formationPricing.addons.map((x) => `<label class="ad"><input type="checkbox" name="addon" value="${escHtml(x.id)}" data-price="${x.price}"${x.per ? ' data-recurring="1"' : ""}/><span><strong>${escHtml(x.label)}</strong> <b>+$${x.price}${x.per ? "/" + escHtml(x.per) : ""}</b><small>${escHtml(x.note)}</small></span></label>`).join("") };
   const html = require("fs").readFileSync(path.join(__dirname, "public", "formation.html"), "utf8").replace(/\{\{(\w+)\}\}/g, (m, k) => (k in fill ? fill[k] : m));
   res.set("Cache-Control", "public, max-age=300").type("html").send(html);
 });
