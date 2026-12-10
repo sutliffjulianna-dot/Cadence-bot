@@ -10,10 +10,11 @@ const SMS_DISPLAY = "+1 (770) 343-3911";
 // States whose deadline and fee were checked against the state's own official pages.
 // Only these get a "checked" line. Everything else says to confirm on the portal.
 const CHECKED_ON = "December 2026";
-const CHECKED_ISO = "2026-12-08";
+const CHECKED_ISO = "2026-12-09";
 const VERIFIED = new Set([
   "california", "texas", "florida", "new-york", "delaware", "georgia",
   "north-carolina", "illinois", "washington", "colorado", "wyoming",
+  "alabama", "alaska", "arizona", "arkansas", "connecticut", "hawaii", "idaho", "indiana", "iowa", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "new-hampshire", "new-jersey", "new-mexico", "north-dakota", "ohio", "oklahoma", "oregon", "pennsylvania", "rhode-island", "south-carolina", "south-dakota", "utah", "virginia", "west-virginia", "wisconsin",
 ]);
 
 const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
