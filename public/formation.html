@@ -41,7 +41,7 @@ h2{font-size:32px;margin-bottom:10px}p.sub{color:var(--soft);max-width:60ch;marg
 .ga{background:#fff;border-radius:24px;padding:30px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:30px;box-shadow:0 14px 36px rgba(11,34,64,.08)}
 .facts{display:flex;gap:34px;flex-wrap:wrap;margin:14px 0}.facts div{display:grid}.facts b{font-size:26px;letter-spacing:-.02em}.facts span{color:var(--faint);font-size:13px}
 .note{color:var(--faint);font-size:13px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}.chips a{background:#fff;border:1px solid var(--rule);border-radius:20px;padding:5px 13px;font-size:14px;text-decoration:none;color:var(--ink)}.chips a:hover{background:var(--tint)}
+.fees{list-style:none;display:grid;gap:4px;font-size:14px;color:var(--soft);margin-bottom:6px}.chips{display:flex;flex-wrap:wrap;gap:8px}.chips a{background:#fff;border:1px solid var(--rule);border-radius:20px;padding:5px 13px;font-size:14px;text-decoration:none;color:var(--ink)}.chips a:hover{background:var(--tint)}
 .form{background:#fff;border-radius:24px;padding:30px;max-width:560px;display:grid;gap:14px;box-shadow:0 14px 36px rgba(11,34,64,.1);color:var(--ink)}
 .form label{display:grid;gap:5px;font-size:14px;font-weight:600;color:var(--soft)}
 .form input,.form select{border:1px solid #C3CCE3;border-radius:10px;padding:11px 12px;font:inherit;background:#fff;width:100%}
@@ -72,7 +72,7 @@ footer{padding:30px 0 50px;color:var(--faint);font-size:13px}
 <p class="sub" style="margin-bottom:0">Georgia is where we are focused first, so you get the most careful handling here.</p>
 <div class="facts"><div><b>{{GA_FEE}}</b><span>State fee for LLC articles</span></div><div><b>{{GA_ANNUAL}}</b><span>Annual registration, due {{GA_DEADLINE}}</span></div></div>
 <p class="note">{{GA_AGENT}} Fees come from the Georgia Secretary of State and can change; we confirm them before we file.</p></div>
-<div><h3 style="margin-bottom:8px">Also available in {{STATE_COUNT}} states</h3><p class="note" style="margin-bottom:12px">Pick your state to read its guide. For states other than Georgia we confirm the exact state fee and steps with you before we file anything.</p><div class="chips">{{STATE_CHIPS}}</div></div></div></div></section>
+<div><h3 style="margin-bottom:8px">Also available in {{STATE_COUNT}} states</h3><p class="note" style="margin-bottom:12px">Pick your state to read its guide. For states other than Georgia we confirm the exact state fee and steps with you before we file anything.</p><div class="chips">{{STATE_CHIPS}}</div><h3 style="margin:18px 0 6px;font-size:16px">State fees we have confirmed for a new LLC</h3><ul class="fees">{{FEE_LIST}}</ul><p class="note">Read from each state's own website. For any other state we confirm the fee before we file.</p></div></div></div></section>
 
 <section class="cta" id="start"><div class="wrap"><h2>Start my business</h2><p class="sub">Send your details and we will text you the price and what we need. No payment now.</p>
 <form class="form" id="f" novalidate>

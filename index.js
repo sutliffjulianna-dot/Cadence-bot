@@ -1021,7 +1021,8 @@ app.get("/formation", (req, res) => {
   const ga = g.data.georgia || {};
   const slugs = Object.keys(g.data).filter((k) => guideSeo.VERIFIED.has(k)).sort((a, b) => g.data[a].name.localeCompare(g.data[b].name));
   const ff = formationFees.georgia;
-  const fill = { GA_FEE: escHtml(ff ? ff.llcFee.split(" (")[0] : "Confirmed before we file"), GA_ANNUAL: escHtml(ga.fee || ""), GA_DEADLINE: escHtml(ga.deadline || ""), GA_AGENT: escHtml(ff ? ff.registeredAgent : ""), STATE_COUNT: String(slugs.length),
+  const feeList = Object.keys(formationFees).map((k) => `<li><strong>${escHtml(formationFees[k].name)}</strong> ${escHtml(formationFees[k].llcFee)}</li>`).join("");
+  const fill = { GA_FEE: escHtml(ff ? ff.llcFee.split(" (")[0] : "Confirmed before we file"), GA_ANNUAL: escHtml(ga.fee || ""), GA_DEADLINE: escHtml(ga.deadline || ""), GA_AGENT: escHtml(ff ? ff.registeredAgent : ""), STATE_COUNT: String(slugs.length), FEE_LIST: feeList,
     STATE_CHIPS: slugs.map((k) => `<a href="/guides/${k}">${escHtml(g.data[k].name)}</a>`).join(""), STATE_OPTIONS: slugs.map((k) => `<option>${escHtml(g.data[k].name)}</option>`).join("") };
   const html = require("fs").readFileSync(path.join(__dirname, "public", "formation.html"), "utf8").replace(/\{\{(\w+)\}\}/g, (m, k) => (k in fill ? fill[k] : m));
   res.set("Cache-Control", "public, max-age=300").type("html").send(html);
