@@ -15,6 +15,18 @@ const app = express();
 // Shown once, at the start, so people know why they are about to be asked questions.
 const INTRO_RUNDOWN = "Here's how this works: I'll ask about 8 quick questions (business name, state, type, when you registered, and where you stand on filings, taxes and an EIN) so I know which deadlines apply to you and when to remind you. About 3 minutes, and you can reply HELP any time.";
 
+// ── Formation intake ────────────────────────────────────────────────────
+// Someone who comes from /formation has NOT registered a business yet, so they skip the "when did you register"
+// setup and answer six questions the team needs to file the company. Steps 20-25; step 26 means intake is done.
+const FORM_FIRST = 20, FORM_LAST = 25;
+const formationQ1 = (biz) => biz
+  ? `Question 1 of 6: you told us "${biz}". Is that the exact name you want for the company? Reply YES, or send the name you'd like instead.`
+  : `Question 1 of 6: what name do you want for the company? Example: Peach Street Studio LLC`;
+function formationWelcome(first, state, entityType, biz) {
+  return `FileFirm: Hi ${first}, thanks for your formation request. Nothing has been filed yet. I'll ask 6 quick questions so we can file your ${state} ${entityType || "LLC"} correctly. A person on the FileFirm team reviews your answers and texts you the total price and next steps before anything is filed.\n\n` +
+    `Msg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out, HELP for help.\nTerms & Privacy: getfilefirm.com/terms | getfilefirm.com/privacy\n\n${formationQ1(biz)}`;
+}
+
 
 // ── Back Office (private admin area) ─────────────────────────────────────
 // Mounted BEFORE the global body parsers: the Stripe webhook needs the raw body and the
@@ -245,12 +257,42 @@ app.post("/signup", async (req, res) => {
     const cleanPhone = phone.replace(/\D/g, "");
     const e164 = `+1${cleanPhone}`;
 
+    // The /formation page: put the request in the support inbox so it texts the owner and shows in Back Office.
+    const isFormation = !!(formation && typeof formation === "object");
+    const bizReq = isFormation && typeof formation.business === "string" ? formation.business.replace(/[\r\n]+/g, " ").trim().slice(0, 120) : "";
+    const formationNote = async () => {
+      if (!isFormation || !support) return;
+      const addons = Array.isArray(formation.addons) ? formation.addons.filter((x) => formationPricing.addons.some((a) => a.id === x)).join(", ") : "";
+      try { await support.submit({ phone: e164, body: `FORMATION REQUEST (web form): ${String(state).slice(0, 40)}, ${String(entityType || "business").slice(0, 30)}${bizReq ? ", business name: " + bizReq : ""}${addons ? ", add-ons: " + addons : ""}. The bot is now asking them 6 intake questions; the answers will arrive here. Text them the price when ready.`, channel: "web" }); }
+      catch (e) { console.error("[signup] formation request not saved:", e.message); }
+    };
+
     // Check if user already exists
     const { data: existing } = await supabase
       .from("members")
-      .select("phone")
+      .select("phone,cadence_data")
       .eq("phone", e164)
       .single();
+
+    if (existing && isFormation && (existing.cadence_data || {}).formation && (existing.cadence_data || {}).formationStatus !== "filed") {
+      // They already asked for a formation. Don't restart their answers or alert the owner twice.
+      if (smsConsent) await sendSMS(cleanPhone, `FileFirm: Hi ${firstName}, we already have your formation request. ${(existing.cadence_data || {}).formationStatus === "intake_done" ? "Your answers are with our team, who will text you the total price." : "Reply RESUME and I'll show you the next question."}`);
+      return res.json({ success: true, existing: true });
+    }
+
+    if (existing && isFormation) {
+      // Already a member, now asking us to form a company: start the intake instead of "you're already set up".
+      const prior = existing.cadence_data || {};
+      const data = { ...prior, name: prior.name || firstName, state, entityType: entityType || "LLC", formation: true, formationIntake: { requestedName: bizReq || null } };
+      const upd = { onboarding_step: FORM_FIRST, cadence_data: data, state, entity_type: entityType || "LLC", last_active: new Date().toISOString() };
+      if (smsConsent) Object.assign(upd, { sms_consent: true, sms_consent_date: new Date().toISOString(), sms_consent_method: "WEB_FORM" });
+      const { error: updErr } = await supabase.from("members").update(upd).eq("phone", e164);
+      if (updErr) console.error("[signup] formation update failed:", updErr.message);
+      delete sessionCache[e164];
+      await formationNote();
+      if (smsConsent) await sendSMS(cleanPhone, formationWelcome(firstName, state, entityType, bizReq));
+      return res.json({ success: true, existing: true });
+    }
 
     if (existing) {
       // Already signed up — only re-send welcome if they consented to SMS
@@ -269,8 +311,10 @@ app.post("/signup", async (req, res) => {
       email: email || null,
       state,
       entity_type: entityType || null,
-      onboarding_step: 2,
-      cadence_data: { name: firstName, state, entityType: entityType || "business", email: email || null },
+      onboarding_step: isFormation ? FORM_FIRST : 2,
+      cadence_data: isFormation
+        ? { name: firstName, state, entityType: entityType || "LLC", email: email || null, formation: true, formationIntake: { requestedName: bizReq || null } }
+        : { name: firstName, state, entityType: entityType || "business", email: email || null },
       plan: "free",
       signup_source: "web",
       created_at: new Date().toISOString(),
@@ -289,23 +333,21 @@ app.post("/signup", async (req, res) => {
       ({ error: insertErr } = await supabase.from("members").insert(newMember));
     }
     if (insertErr) console.error("[signup] insert failed:", insertErr.message);
-    // From the /formation page: put the request in the support inbox so it texts the owner and shows in Back Office.
-    if (formation && typeof formation === "object" && support) {
-      const addons = Array.isArray(formation.addons) ? formation.addons.filter((x) => formationPricing.addons.some((a) => a.id === x)).join(", ") : "";
-      const biz = typeof formation.business === "string" ? formation.business.replace(/[\r\n]+/g, " ").trim().slice(0, 120) : "";
-      try { await support.submit({ phone: e164, body: `FORMATION REQUEST (web form): ${String(state).slice(0, 40)}, ${String(entityType || "business").slice(0, 30)}${biz ? ", business name: " + biz : ""}${addons ? ", add-ons: " + addons : ""}. Text them the price and what you need.`, channel: "web" }); }
-      catch (e) { console.error("[signup] formation request not saved:", e.message); }
-    }
+    await formationNote();
 
     // Update session cache
     sessionCache[e164] = {
       phone: e164,
-      step: 2,
-      data: { name: firstName, state, entityType: entityType || "business" }
+      step: isFormation ? FORM_FIRST : 2,
+      data: isFormation
+        ? { name: firstName, state, entityType: entityType || "LLC", formation: true, formationIntake: { requestedName: bizReq || null } }
+        : { name: firstName, state, entityType: entityType || "business" }
     };
 
     // Send welcome text only if customer consented to SMS
-    if (smsConsent) {
+    if (smsConsent && isFormation) {
+      await sendSMS(cleanPhone, formationWelcome(firstName, state, entityType, bizReq));
+    } else if (smsConsent) {
       const welcomeMsg =
         `Hey ${firstName}! I'm Cadence — your FileFirm business assistant. I'll text you before anything is due: taxes, state filings, deadlines. No surprises.\n\n` +
         `Msg frequency: 2–8 msgs/month. Msg & data rates may apply. Reply STOP to opt out, HELP for help.\n` +
@@ -351,7 +393,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
   res.on("finish", () => {
     try {
       const u = sessionCache[from];
-      if (u && u.step >= 1 && u.step <= 11 && res.locals.lastReply && input !== "resume") {
+      if (u && ((u.step >= 1 && u.step <= 11) || (u.step >= FORM_FIRST && u.step <= FORM_LAST)) && res.locals.lastReply && input !== "resume") {
         Promise.resolve(supabase.from("members").update({ last_prompt: String(res.locals.lastReply).slice(0, 1200) }).eq("phone", from))
           .then((r) => { if (r && r.error) console.error("[last_prompt] not saved:", r.error.message); }).catch(() => {});
       }
@@ -430,7 +472,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
 
   const isCorrection = correctionPhrases.some(phrase => input.includes(phrase));
 
-  if (isCorrection && step > 1 && user.data.lastStepTime) {
+  if (isCorrection && step > 1 && step < FORM_FIRST && user.data.lastStepTime) {
     const secondsSinceLast = (Date.now() - user.data.lastStepTime) / 1000;
     // Allow rollback if correction comes within 5 minutes
     if (secondsSinceLast < 300) {
@@ -460,7 +502,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
     const askCategory = "\n\nIs this a receipt or a piece of mail?\n\n1️⃣ Receipt\n2️⃣ Mail or government document\n3️⃣ Something else";
 
     // During setup, YES/NO and 1/2/3 would be taken as setup answers, so those questions are held until the wrap-up.
-    const midSetup = step < 12;
+    const midSetup = step < 12 || (step >= FORM_FIRST && step <= FORM_LAST);
     const finish = async () => {
       const r = await docs.fileIncoming({ supabase, phone: from, media, creds });
       if (r.needsCategory && !midSetup) { user.data.lastPhotoReceived = new Date().toISOString(); await saveUser(user); }
@@ -584,7 +626,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
   }
 
   if (input === "resume") {
-    if (user.step >= 1 && user.step <= 11) {
+    if ((user.step >= 1 && user.step <= 11) || (user.step >= FORM_FIRST && user.step <= FORM_LAST)) {
       let prompt = null;
       try { const { data: m } = await supabase.from("members").select("last_prompt").eq("phone", from).maybeSingle(); prompt = m && m.last_prompt; } catch (e) { /* column may not exist yet */ }
       return reply(res, prompt ? `Welcome back. Here's where we were:\n\n${prompt}` : "Welcome back. Answer my last question and we'll keep going, or text SUPPORT and we'll help you.");
@@ -608,6 +650,12 @@ app.post("/sms", twilioGuard, async (req, res) => {
     );
   }
 
+  if (input === "status" && user.data.formation && user.data.formationStatus !== "filed") {
+    const fi = user.data.formationIntake || {};
+    const left = user.step >= FORM_FIRST && user.step <= FORM_LAST ? `I'm still asking you a few questions about the company (${user.step - FORM_FIRST} of 6 answered). Reply RESUME to see the next one.` : "Your answers are with the FileFirm team. They'll check the name and text you the total price and what we need next.";
+    return reply(res, `Here's where your formation stands, ${user.data.name || "friend"}:\n\n🏢 ${fi.name || fi.requestedName || "Name not chosen yet"}\n📍 ${user.data.state || "State not set"} · ${user.data.entityType || "LLC"}\n📄 Nothing has been filed yet.\n\n${left}\n\nQuestions? Text SUPPORT. — FileFirm`);
+  }
+
   if (input === "status") {
     const reportInfo = user.data.state ? getStateReport(user.data.state) : "unknown";
     return reply(res,
@@ -622,6 +670,54 @@ app.post("/sms", twilioGuard, async (req, res) => {
   }
 
   // ── ONBOARDING STEPS ─────────────────────────────────────────────────
+
+  // ── FORMATION INTAKE (steps 20-25): nothing is registered yet; collect what the team needs to file ──
+  if (step >= FORM_FIRST && step <= FORM_LAST) {
+    const fi = user.data.formationIntake || (user.data.formationIntake = {});
+    const clip = (t, n = 200) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
+    const st = user.data.state || "your state", ent = user.data.entityType || "LLC";
+
+    if (step === 20) {
+      if ((input === "yes" || input === "y") && fi.requestedName) fi.name = fi.requestedName;
+      else if (input === "yes" || input === "y" || input === "no" || input === "n" || !clip(body)) return reply(res, "Please send the exact name you want for the company. Example: Peach Street Studio LLC");
+      else fi.name = clip(body, 120);
+      user.step = 21; await saveUser(user);
+      return reply(res, `Got it: ${fi.name}. We'll check it's available in ${st} before filing.\n\nQuestion 2 of 6: send a backup name in case that one is taken, or reply SKIP.`);
+    }
+    if (step === 21) {
+      fi.altName = input === "skip" ? "none" : clip(body, 120);
+      user.step = 22; await saveUser(user);
+      return reply(res, `Question 3 of 6: who owns the company? Send each owner's full name and the percent they own. Example: Julianna Sutliff 100%`);
+    }
+    if (step === 22) {
+      fi.owners = clip(body, 300);
+      user.step = 23; await saveUser(user);
+      return reply(res, `Question 4 of 6: who runs the company day to day?\n\n1️⃣ The owners run it\n2️⃣ A manager I choose runs it\n3️⃣ I'm not sure, recommend one`);
+    }
+    if (step === 23) {
+      fi.management = { "1": "Owners run it (member-managed)", "2": "A manager runs it (manager-managed)", "3": "Not sure, team to recommend" }[input] || clip(body);
+      user.step = 24; await saveUser(user);
+      return reply(res, `Question 5 of 6: every ${ent} in ${st} needs a registered agent, a person or service with a ${st} street address who receives legal mail for the company.\n\n1️⃣ I'll be my own (I have a ${st} street address)\n2️⃣ I need help with one\n3️⃣ I'm not sure what that is`);
+    }
+    if (step === 24) {
+      fi.agent = { "1": "Will be their own registered agent", "2": "Needs help with a registered agent", "3": "Not sure what a registered agent is" }[input] || clip(body);
+      user.step = 25; await saveUser(user);
+      return reply(res, `Question 6 of 6, the last one: in one sentence, what will the company do? Example: Residential photography and photo editing.`);
+    }
+    // step 25: what the company does, then hand it to the team
+    fi.purpose = clip(body, 240);
+    user.data.businessName = fi.name;
+    user.data.formationStatus = "intake_done";
+    user.step = 26;
+    await saveUser(user);
+    if (support) {
+      try { await support.submit({ phone: from, body: `FORMATION INTAKE DONE: ${user.data.name || "member"}, ${st} ${ent}. Name: ${fi.name}; backup: ${fi.altName}; owners: ${fi.owners}; run by: ${fi.management}; registered agent: ${fi.agent}; does: ${fi.purpose}. Next: check the name is available, then text them the total.`, channel: "sms" }); }
+      catch (e) { console.error("[formation] intake summary not saved:", e.message); }
+    }
+    return reply(res,
+      `Thank you, ${user.data.name || "friend"}. Here's what I have:\n\n🏢 ${fi.name}\n📍 ${st} ${ent}\n👤 ${fi.owners}\n🧾 ${fi.agent}\n\nNothing is filed yet. A person on the FileFirm team will check that the name is available in ${st} and text you the total price and exactly what we need next.\n\nPlease don't text a Social Security number or bank details. If we need them for your EIN, we'll tell you how to send them safely.\n\nOnce your company is filed, I'll set up your annual report and tax reminders. Reply here any time with a question. — FileFirm`
+    );
+  }
 
   // STEP 0: Cold text — compliant intro + wait for YES before enrolling
   if (step === 0) {
@@ -962,6 +1058,20 @@ app.post("/sms", twilioGuard, async (req, res) => {
   await supabase.from("members")
     .update({ last_active: new Date().toISOString() })
     .eq("phone", from);
+
+  // A formation member writing in after the intake: pass it to the team instead of a generic reply.
+  if (user.data.formation && user.data.formationStatus !== "filed" && /^(thanks?|thank you|ok(ay)?|got it|k|cool|great|perfect)[.! ]*$/i.test(body)) {
+    return reply(res, "You're welcome. The team will text you soon. — FileFirm");
+  }
+  if (user.data.formation && user.data.formationStatus !== "filed" && support && body) {
+    try {
+      await support.submit({ phone: from, body, channel: "sms" });
+      return reply(res, "Got it. I sent that to the FileFirm team. They'll text you back from this number, usually within one business day. — FileFirm");
+    } catch (err) {
+      console.error("[formation] message to team not saved:", err.message);
+      if (err.safe) return reply(res, err.message);
+    }
+  }
 
   return reply(res,
     `Got it. Reply MENU to see what I can do, or STATUS to check where your business stands. I'll reach out when something needs your attention. — Cadence 🤝`
