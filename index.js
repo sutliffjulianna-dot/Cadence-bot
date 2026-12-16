@@ -274,6 +274,12 @@ app.post("/signup", async (req, res) => {
       .eq("phone", e164)
       .single();
 
+    if (existing && isFormation && (existing.cadence_data || {}).formation && (existing.cadence_data || {}).formationStatus !== "filed") {
+      // They already asked for a formation. Don't restart their answers or alert the owner twice.
+      if (smsConsent) await sendSMS(cleanPhone, `FileFirm: Hi ${firstName}, we already have your formation request. ${(existing.cadence_data || {}).formationStatus === "intake_done" ? "Your answers are with our team, who will text you the total price." : "Reply RESUME and I'll show you the next question."}`);
+      return res.json({ success: true, existing: true });
+    }
+
     if (existing && isFormation) {
       // Already a member, now asking us to form a company: start the intake instead of "you're already set up".
       const prior = existing.cadence_data || {};
@@ -387,7 +393,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
   res.on("finish", () => {
     try {
       const u = sessionCache[from];
-      if (u && u.step >= 1 && u.step <= 11 && res.locals.lastReply && input !== "resume") {
+      if (u && ((u.step >= 1 && u.step <= 11) || (u.step >= FORM_FIRST && u.step <= FORM_LAST)) && res.locals.lastReply && input !== "resume") {
         Promise.resolve(supabase.from("members").update({ last_prompt: String(res.locals.lastReply).slice(0, 1200) }).eq("phone", from))
           .then((r) => { if (r && r.error) console.error("[last_prompt] not saved:", r.error.message); }).catch(() => {});
       }
@@ -466,7 +472,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
 
   const isCorrection = correctionPhrases.some(phrase => input.includes(phrase));
 
-  if (isCorrection && step > 1 && (step < FORM_FIRST || step > FORM_LAST) && user.data.lastStepTime) {
+  if (isCorrection && step > 1 && step < FORM_FIRST && user.data.lastStepTime) {
     const secondsSinceLast = (Date.now() - user.data.lastStepTime) / 1000;
     // Allow rollback if correction comes within 5 minutes
     if (secondsSinceLast < 300) {
@@ -620,7 +626,7 @@ app.post("/sms", twilioGuard, async (req, res) => {
   }
 
   if (input === "resume") {
-    if (user.step >= 1 && user.step <= 11) {
+    if ((user.step >= 1 && user.step <= 11) || (user.step >= FORM_FIRST && user.step <= FORM_LAST)) {
       let prompt = null;
       try { const { data: m } = await supabase.from("members").select("last_prompt").eq("phone", from).maybeSingle(); prompt = m && m.last_prompt; } catch (e) { /* column may not exist yet */ }
       return reply(res, prompt ? `Welcome back. Here's where we were:\n\n${prompt}` : "Welcome back. Answer my last question and we'll keep going, or text SUPPORT and we'll help you.");
@@ -642,6 +648,12 @@ app.post("/sms", twilioGuard, async (req, res) => {
     return reply(res,
       `Hey, it's Cadence! Here's what you can do:\n\nSTATUS — your business snapshot\nTAXES — estimated tax info\nFILING — state filing help\nSend a photo or link — I'll read and file it (FileFirm plan, text UPGRADE)\nDASHBOARD — see your deadlines and everything you've filed\nSUPPORT — ask Julianna a question\nSTOP — opt out anytime\n\nQuestions? Just text me, or email hello@getfilefirm.com. getfilefirm.com`
     );
+  }
+
+  if (input === "status" && user.data.formation && user.data.formationStatus !== "filed") {
+    const fi = user.data.formationIntake || {};
+    const left = user.step >= FORM_FIRST && user.step <= FORM_LAST ? `I'm still asking you a few questions about the company (${user.step - FORM_FIRST} of 6 answered). Reply RESUME to see the next one.` : "Your answers are with the FileFirm team. They'll check the name and text you the total price and what we need next.";
+    return reply(res, `Here's where your formation stands, ${user.data.name || "friend"}:\n\n🏢 ${fi.name || fi.requestedName || "Name not chosen yet"}\n📍 ${user.data.state || "State not set"} · ${user.data.entityType || "LLC"}\n📄 Nothing has been filed yet.\n\n${left}\n\nQuestions? Text SUPPORT. — FileFirm`);
   }
 
   if (input === "status") {
@@ -1046,6 +1058,20 @@ app.post("/sms", twilioGuard, async (req, res) => {
   await supabase.from("members")
     .update({ last_active: new Date().toISOString() })
     .eq("phone", from);
+
+  // A formation member writing in after the intake: pass it to the team instead of a generic reply.
+  if (user.data.formation && user.data.formationStatus !== "filed" && /^(thanks?|thank you|ok(ay)?|got it|k|cool|great|perfect)[.! ]*$/i.test(body)) {
+    return reply(res, "You're welcome. The team will text you soon. — FileFirm");
+  }
+  if (user.data.formation && user.data.formationStatus !== "filed" && support && body) {
+    try {
+      await support.submit({ phone: from, body, channel: "sms" });
+      return reply(res, "Got it. I sent that to the FileFirm team. They'll text you back from this number, usually within one business day. — FileFirm");
+    } catch (err) {
+      console.error("[formation] message to team not saved:", err.message);
+      if (err.safe) return reply(res, err.message);
+    }
+  }
 
   return reply(res,
     `Got it. Reply MENU to see what I can do, or STATUS to check where your business stands. I'll reach out when something needs your attention. — Cadence 🤝`
