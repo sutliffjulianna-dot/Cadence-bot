@@ -60,13 +60,74 @@
   var fail = function (e) { if (e.message !== "signed out") notify(e.message, "bad"); };
 
   /* ───────── shell ───────── */
-  var TABS = [["dashboard", "Dashboard"], ["retention", "Retention"], ["funnel", "Funnel"], ["growth", "Growth"], ["members", "Members"], ["support", "Support"], ["followups", "Follow-ups"], ["referrals", "Referrals"], ["billing", "Billing"], ["import", "Import"], ["launch", "Launch"]];
-  var FOLDER = '<svg viewBox="0 0 32 32" aria-hidden="true"><path class="fb" d="M3 9a3 3 0 0 1 3-3h6.5l3 3H26a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path class="ff" d="M3 14a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" opacity=".85"/></svg>';
+  // The pilot card in the sidebar. Edit these two lines if the plan moves.
+  var PILOT = { start: "2026-12-21", weeks: 10, payingGoal: 100 };
+  var ICON = {
+    home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+    pie: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.2c2.6.2 4.5 2 4.5 5.8"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+    sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    check: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12l2 2 4-4"/>',
+    card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/>',
+    trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+    funnel: '<path d="M3 4h18l-7 9v6l-4 2v-8z"/>',
+    again: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+    doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/>',
+    down: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    bell: '<path d="M6 9a6 6 0 1 1 12 0c0 6 2 7.5 2 7.5H4S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'
+  };
+  var svg = function (k, cls) { return '<svg class="' + (cls || "ic") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[k] + "</svg>"; };
+  var PAGES = {
+    dashboard: ["Dashboard", "grid"], launch: ["Launch checklist", "check"], billing: ["Billing", "card"],
+    growth: ["Growth", "trend"], funnel: ["Funnel", "funnel"], retention: ["Retention", "again"],
+    members: ["Members", "users"], formation: ["Formation", "doc"], referrals: ["Referrals", "link"],
+    support: ["Support", "chat"], followups: ["Follow-ups", "clock"], import: ["Import", "down"]
+  };
+  var AREAS = [
+    { id: "home", name: "Home", color: "#7C5CFC", icon: "home", groups: [["Overview", ["dashboard", "launch"]], ["Money", ["billing"]]] },
+    { id: "insights", name: "Insights", color: "#F5A524", icon: "pie", groups: [["Review", ["growth", "funnel", "retention"]]] },
+    { id: "people", name: "People", color: "#3B8DFF", icon: "users", groups: [["Audience", ["members"]], ["Formation", ["formation"]], ["Partners", ["referrals"]]] },
+    { id: "inbox", name: "Inbox", color: "#17B26A", icon: "chat", groups: [["Messages", ["support", "followups"]]] },
+    { id: "setup", name: "Setup", color: "#8794A8", icon: "sliders", groups: [["Data", ["import"]]] }
+  ];
+  var areaOf = function (page) { return AREAS.filter(function (a) { return a.groups.some(function (g) { return g[1].indexOf(page) >= 0; }); })[0] || AREAS[0]; };
+  var counts = null;
+  var countFor = function (page) {
+    if (!counts) return 0;
+    return { support: counts.support_open, followups: counts.followups_open, formation: counts.formation_open, launch: counts.launch_open }[page] || 0;
+  };
+  function pilotHtml() {
+    var c = counts, t = new Date(), s0 = new Date(PILOT.start + "T00:00:00"), days = Math.floor((t - s0) / 864e5);
+    var wk = days < 0 ? "Starts " + s0.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Week " + Math.min(PILOT.weeks, Math.floor(days / 7) + 1) + " of " + PILOT.weeks;
+    var row = function (label, n, goal) { return '<div class="pl-r"><span>' + label + "</span><b>" + (n == null ? "—" : n + " / " + goal) + '</b></div><i class="pl-bar"><u style="width:' + (n == null ? 0 : Math.min(100, Math.round(n / goal * 100))) + '%"></u></i>'; };
+    return '<div class="pl-h"><span>Pilot</span><b>' + wk + "</b></div>" + row("Paying", c ? c.paying : null, PILOT.payingGoal) + row("Founding", c ? c.founders : null, c ? c.foundingLimit : 20);
+  }
+  function applyCounts() {
+    document.querySelectorAll("[data-bd]").forEach(function (el) { var n = countFor(el.getAttribute("data-bd")); el.textContent = n || ""; el.hidden = !n; });
+    var p = $("#pilot"); if (p) p.innerHTML = pilotHtml();
+    var dot = $("#belldot"); if (dot) dot.hidden = !(counts && counts.support_open);
+  }
+  async function loadCounts() { try { counts = await api("GET", "/counts"); applyCounts(); } catch (e) { /* the badges are a convenience; the page still works */ } }
+  var pageLink = function (k, active) { return '<a class="si" href="#/' + k + '"' + (k === active ? ' aria-current="page"' : "") + ">" + svg(PAGES[k][1]) + "<span>" + PAGES[k][0] + '</span><em class="bd" data-bd="' + k + '" hidden></em></a>'; };
   function shell(active, body) {
-    app.innerHTML = '<div class="shell"><aside class="side"><div class="brand">FileFirm<small>Back Office</small></div>' +
-      '<nav class="tabs" aria-label="Sections">' + TABS.map(function (t) { return '<a class="tab" href="#/' + t[0] + '"' + (t[0] === active ? ' aria-current="page"' : "") + ">" + FOLDER + "<span>" + t[1] + "</span></a>"; }).join("") +
-      '</nav><div class="who"><span>' + esc(session.email || "") + '</span><button class="btn ghost small" data-act="signout">Sign out</button></div></aside>' +
-      '<main class="main"><div class="sheet" id="sheet"><div id="note" aria-live="polite"></div>' + body + "</div></main></div>";
+    var ar = areaOf(active), initials = ((session.email || "?").replace(/[^a-z0-9]/gi, "").slice(0, 2) || "?").toUpperCase();
+    var rail = AREAS.map(function (a) { return '<a class="rl' + (a.id === ar.id ? " on" : "") + '" style="--c:' + a.color + '" href="#/' + a.groups[0][1][0] + '" title="' + a.name + '" aria-label="' + a.name + '"' + (a.id === ar.id ? ' aria-current="true"' : "") + ">" + svg(a.icon) + "</a>"; }).join("");
+    var side = ar.groups.map(function (g) { return '<div class="sg"><div class="sl">' + g[0] + "</div>" + g[1].map(function (k) { return pageLink(k, active); }).join("") + "</div>"; }).join("");
+    var flat = AREAS.reduce(function (a, x) { return a.concat(x.groups.reduce(function (b, g) { return b.concat(g[1]); }, [])); }, []);
+    app.innerHTML = '<div class="shell"><nav class="rail" aria-label="Areas"><a class="mark" href="#/dashboard" title="FileFirm Back Office" aria-label="Dashboard">F</a>' + rail +
+      '<span class="gap"></span><a class="rl bellrl" href="#/support" title="Support inbox" aria-label="Support inbox">' + svg("bell") + '<i id="belldot" hidden></i></a><button class="avatar" data-act="signout" title="Sign out ' + esc(session.email || "") + '" aria-label="Sign out">' + esc(initials) + "</button></nav>" +
+      '<aside class="side"><div class="brand">FileFirm<small>Back Office</small></div>' + side +
+      '<div class="pilot" id="pilot">' + pilotHtml() + '</div><div class="who"><span>' + esc(session.email || "") + '</span><button class="link" data-act="signout">Sign out</button></div></aside>' +
+      '<nav class="chips" aria-label="Pages">' + flat.map(function (k) { return '<a class="chip' + (k === active ? " on" : "") + '" href="#/' + k + '">' + PAGES[k][0] + '<em class="bd" data-bd="' + k + '" hidden></em></a>'; }).join("") + "</nav>" +
+      '<main class="main"><header class="top"><div class="crumb">' + esc(ar.name) + " / <b>" + esc(PAGES[active][0]) + '</b></div>' +
+      '<form class="gs" data-form="gsearch" role="search">' + svg("search") + '<input name="q" placeholder="Find a member" aria-label="Find a member"/></form></header>' +
+      '<div class="sheet" id="sheet"><div id="note" aria-live="polite"></div>' + body + "</div></main></div>";
+    applyCounts(); loadCounts();
   }
 
   function renderLogin(msg) {
@@ -395,12 +456,35 @@
   }
 
   /* ───────── router ───────── */
+  async function viewFormation() {
+    shell("formation", '<p class="faint">Loading…</p>');
+    try {
+      var d = await api("GET", "/formation"), rows = d.rows || [];
+      var intake = function (r) { var i = r.intake; if (typeof i === "string") { try { i = JSON.parse(i); } catch (e) { i = null; } } return i || {}; };
+      var stage = function (r) { return r.fstatus === "filed" ? "filed" : (r.onboarding_step >= 20 && r.onboarding_step <= 25) ? "asking" : "ready"; };
+      var by = { ready: [], asking: [], filed: [] }; rows.forEach(function (r) { by[stage(r)].push(r); });
+      var table = function (list, empty, showAnswers) {
+        if (!list.length) return '<div class="empty">' + empty + "</div>";
+        return '<div class="tw"><table><thead><tr><th>Who</th><th>State</th><th>Company name</th>' + (showAnswers ? "<th>Owners</th><th>Run by</th><th>Registered agent</th><th>What it does</th>" : "<th>Progress</th>") + "<th>Asked</th></tr></thead><tbody>" + list.map(function (r) {
+          var i = intake(r), nm = i.name || i.requestedName || r.business_name || "—";
+          return '<tr class="click" tabindex="0" data-act="open" data-phone="' + esc(r.phone) + '"><td><strong>' + esc(r.first_name || r.phone) + '</strong><div class="faint">' + esc(r.phone) + "</div></td><td>" + esc(r.state || "—") + "</td><td class=\"wrap\">" + esc(nm) + (i.altName && i.altName !== "none" ? '<div class="faint">Backup: ' + esc(i.altName) + "</div>" : "") + "</td>" +
+            (showAnswers ? '<td class="wrap">' + esc(i.owners || "—") + '</td><td class="wrap">' + esc(i.management || "—") + '</td><td class="wrap">' + esc(i.agent || "—") + '</td><td class="wrap">' + esc(i.purpose || "—") + "</td>" : "<td>" + pill("Question " + Math.max(1, r.onboarding_step - 19) + " of 6", "warn") + "</td>") + "<td>" + fdate(r.created_at) + "</td></tr>";
+        }).join("") + "</tbody></table></div>";
+      };
+      $("#sheet").innerHTML = '<div id="note" aria-live="polite"></div><div class="eyebrow">Filing service</div><h1>Formation</h1><p class="lede">Everyone who asked you to form their company. The bot asks six questions by text. When they finish, they move to “Ready for you” and the same answers arrive in your Support inbox. Check the name is available, then text them the total price.</p>' +
+        '<div class="grid">' + tile("Ready for you", by.ready.length, "answers are in, waiting on you") + tile("Answering questions", by.asking.length, "still in the six questions") + tile("Filed", by.filed.length, "marked filed") + "</div>" +
+        '<div class="section"><h2>Ready for you</h2>' + table(by.ready, "No one is waiting. When someone finishes the questions they appear here.", true) + "</div>" +
+        '<div class="section"><h2>Answering the questions</h2>' + table(by.asking, "No one is in the middle of the questions.", false) + "</div>" +
+        (by.filed.length ? '<div class="section"><h2>Filed</h2>' + table(by.filed, "", true) + "</div>" : "");
+    } catch (e) { fail(e); }
+  }
+
   function route() {
     if (!session) return renderLogin();
     var h = (location.hash || "#/dashboard").replace(/^#\//, "").split("/");
     var key = h[0];
     if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
-    ({ dashboard: viewDashboard, retention: viewRetention, funnel: viewFunnel, growth: viewGrowth, members: viewMembers, followups: viewFollowups, support: viewSupport, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
+    ({ dashboard: viewDashboard, retention: viewRetention, funnel: viewFunnel, growth: viewGrowth, members: viewMembers, followups: viewFollowups, formation: viewFormation, support: viewSupport, referrals: viewReferrals, billing: viewBilling, import: viewImport, launch: viewLaunch }[key] || viewDashboard)();
   }
   window.addEventListener("hashchange", route);
 
@@ -417,6 +501,7 @@
         if (!r.ok) return renderLogin((r.data && r.data.error) || "Sign-in failed.");
         setSession(r.data); location.hash = "#/dashboard"; return route();
       }
+      if (kind === "gsearch") { memberFilter.q = d.q || ""; if (location.hash === "#/members") return route(); location.hash = "#/members"; return; }
       if (kind === "spend") { await api("POST", "/spend", d); await viewGrowth(); return notify("Spend recorded."); }
       if (kind === "income") { await api("POST", "/income", d); await viewDashboard(); return notify("Income recorded."); }
       if (kind === "memberfilter") { memberFilter = { q: d.q || "", status: d.status || "", plan: d.plan || "", activity: d.activity || "", founder: d.founder || "" }; return viewMembers(); }

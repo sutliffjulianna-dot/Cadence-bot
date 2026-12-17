@@ -135,6 +135,27 @@ function createBackOffice(opts) {
     stripeConfigured: !!stripe && !!stripeWebhookSecret,
   }));
 
+  // Small numbers for the sidebar badges and the pilot card. One round trip, read-only.
+  api("get", "/counts", async (req, res, c) => {
+    const r = (await c.query(`select
+      (select count(*) from members)::int as members,
+      (select count(*) from members where subscription_status in ('active','trialing') and plan_source is distinct from 'comp')::int as paying,
+      (select count(*) from members where plan_source = 'comp')::int as founders,
+      (select count(distinct member_phone) from support_messages where direction = 'in' and handled is not true)::int as support_open,
+      (select count(*) from registration_followups where status not in ('done','dismissed'))::int as followups_open,
+      (select count(*) from members where cadence_data->>'formation' = 'true' and coalesce(cadence_data->>'formationStatus','') <> 'filed')::int as formation_open,
+      (select count(*) from launch_items where status <> 'done')::int as launch_open`)).rows[0];
+    return { ...r, foundingLimit: FOUNDING_LIMIT };
+  });
+
+  // People who asked for the formation service. The bot's six intake answers live in members.cadence_data.formationIntake.
+  api("get", "/formation", async (req, res, c) => {
+    const r = await c.query(`select m.phone, m.first_name, m.email, m.state, m.entity_type, m.business_name, m.onboarding_step, m.created_at, m.last_active,
+        m.cadence_data->'formationIntake' as intake, m.cadence_data->>'formationStatus' as fstatus
+      from members m where m.cadence_data->>'formation' = 'true' order by m.created_at desc limit 500`);
+    return { rows: r.rows };
+  });
+
   /* ───────── members ───────── */
   api("get", "/members", async (req, res, c) => {
     const q = textOrNull(req.query.q), status = textOrNull(req.query.status), plan = textOrNull(req.query.plan);
