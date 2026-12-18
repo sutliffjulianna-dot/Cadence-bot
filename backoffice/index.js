@@ -120,6 +120,19 @@ function createBackOffice(opts) {
     if (!tokens) throw new HttpError(401, "Email or password is incorrect.");
     res.json(await sessionFor(tokens));
   }));
+  // Finishing a password-reset email: the emailed link carries a short-lived token. Only a Back Office admin may use it.
+  router.post("/api/admin/set-password", express.json(), wrap(async (req, res) => {
+    throttle(req);
+    if (!opts.setPassword) throw new HttpError(503, "Password reset is not configured.");
+    const { access_token, password } = req.body || {};
+    if (!access_token) throw bad("This reset link is missing its token. Request a new one.");
+    if (typeof password !== "string" || password.length < 10) throw bad("Use at least 10 characters.");
+    const user = await verifyToken(String(access_token));
+    if (!user) throw new HttpError(401, "This reset link has expired. Request a new one.");
+    await withUser(user, async () => {});
+    if (!(await opts.setPassword(String(access_token), password))) throw new HttpError(400, "That password was not accepted. Try a longer one.");
+    res.json({ ok: true });
+  }));
   router.post("/api/admin/refresh", express.json(), wrap(async (req, res) => {
     throttle(req);
     const tokens = await refresh(String((req.body || {}).refresh_token || ""));
@@ -787,7 +800,7 @@ function mountBackOffice(app, opts) {
 // Production wiring from environment variables. Returns null-ish options (→ 503s) when not configured.
 function optionsFromEnv(env = process.env) {
   const url = env.SUPABASE_URL, anon = env.SUPABASE_ANON_KEY, dbUrl = env.SUPABASE_DB_URL;
-  let pool = null, verifyToken = null, login = null, refresh = null;
+  let pool = null, verifyToken = null, login = null, refresh = null, setPassword = null;
   if (url && anon && dbUrl) {
     const { Pool } = require("pg");
     pool = new Pool({ connectionString: dbUrl, ssl: { rejectUnauthorized: false }, max: 5 });
@@ -805,6 +818,10 @@ function optionsFromEnv(env = process.env) {
       const r = await fetch(`${url}/auth/v1/token?grant_type=${qs}`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify(body) });
       return r.ok ? r.json() : null;
     };
+    setPassword = async (token, password) => {
+      const r = await fetch(`${url}/auth/v1/user`, { method: "PUT", headers: { apikey: anon, Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      return r.ok;
+    };
     login = (email, password) => grant("password", { email, password });
     refresh = (refresh_token) => grant("refresh_token", { refresh_token });
   }
@@ -815,7 +832,7 @@ function optionsFromEnv(env = process.env) {
     const tw = require("twilio")(env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN);
     sendSms = (to, body) => tw.messages.create({ body, from: env.TWILIO_PHONE_NUMBER, to });
   }
-  return { pool, verifyToken, login, refresh, stripe, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null, sendSms };
+  return { pool, verifyToken, login, refresh, setPassword, stripe, stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || null, sendSms };
 }
 
 module.exports = { createBackOffice, mountBackOffice, optionsFromEnv };

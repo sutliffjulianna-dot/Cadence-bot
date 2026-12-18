@@ -130,6 +130,24 @@
     applyCounts(); loadCounts();
   }
 
+  /* ───────── password reset (Supabase emails land here with the token in the URL hash) ───────── */
+  var resetToken = null;
+  (function () {
+    var h = location.hash || "";
+    if (h.indexOf("access_token=") < 0 && h.indexOf("error_description=") < 0) return;
+    var q = new URLSearchParams(h.replace(/^#\/?/, ""));
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}   // keep the token out of the address bar and history
+    if (q.get("access_token")) resetToken = q.get("access_token");
+    else window.__resetErr = (q.get("error_description") || "That link did not work.").replace(/\+/g, " ");
+  })();
+  function renderReset(msg) {
+    app.innerHTML = '<form class="login" data-form="reset"><div><div class="eyebrow">Admin only</div><h1>Choose a new password</h1></div>' +
+      (msg ? '<div class="notice bad" role="alert">' + esc(msg) + "</div>" : "") +
+      '<label class="f">New password (10 or more characters)<input name="password" type="password" autocomplete="new-password" minlength="10" required/></label>' +
+      '<label class="f">Type it again<input name="again" type="password" autocomplete="new-password" minlength="10" required/></label>' +
+      '<button class="btn" type="submit">Save password</button><p class="faint">After saving, you sign in with your email and this password.</p></form>';
+  }
+
   function renderLogin(msg) {
     app.innerHTML = '<form class="login" data-form="login"><div><div class="eyebrow">Admin only</div><h1>FileFirm Back Office</h1></div>' +
       (msg ? '<div class="notice bad" role="alert">' + esc(msg) + "</div>" : "") +
@@ -480,7 +498,8 @@
   }
 
   function route() {
-    if (!session) return renderLogin();
+    if (resetToken) return renderReset();
+    if (!session) return renderLogin(window.__resetErr);
     var h = (location.hash || "#/dashboard").replace(/^#\//, "").split("/");
     var key = h[0];
     if (key === "members" && h[1]) return viewMember(decodeURIComponent(h[1]));
@@ -496,6 +515,12 @@
     var f = ev.target.closest("[data-form]"); if (!f) return; ev.preventDefault();
     var kind = f.dataset.form, d = formData(f);
     try {
+      if (kind === "reset") {
+        if (d.password !== d.again) return renderReset("The two passwords do not match.");
+        var rr = await raw("POST", "/set-password", { access_token: resetToken, password: d.password });
+        if (!rr.ok) return renderReset((rr.data && rr.data.error) || "Could not save the password.");
+        resetToken = null; setSession(null); location.hash = "#/dashboard"; renderLogin(); return;
+      }
       if (kind === "login") {
         var r = await raw("POST", "/login", { email: d.email, password: d.password });
         if (!r.ok) return renderLogin((r.data && r.data.error) || "Sign-in failed.");
